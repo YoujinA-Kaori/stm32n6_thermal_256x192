@@ -1,0 +1,24 @@
+{
+  "saved_model": "D:\\PracticeProject\\Stm32\\stm32n6_thermal_256x192\\yolo\\pc_runs\\common9_yolov8n_320_w0\\weights\\best_saved_model",
+  "data": "D:\\PracticeProject\\Stm32\\stm32n6_thermal_256x192\\yolo\\pc_pipeline\\calibration_dataset.yaml",
+  "output": "D:\\PracticeProject\\Stm32\\stm32n6_thermal_256x192\\yolo\\pc_runs\\common9_yolov8n_320_w0\\weights\\best_saved_model\\best_full_integer_quant_direct_all576_per_tensor.tflite",
+  "imgsz": 320,
+  "representative_images": 576,
+  "include_backgrounds": true,
+  "background_images": 83,
+  "selection": "density",
+  "seed": 0,
+  "quant_type": "per-tensor",
+  "class_instances": {
+    "0": 7238,
+    "1": 6640,
+    "2": 2068,
+    "3": 712,
+    "4": 505,
+    "5": 493,
+    "6": 426,
+    "7": 187,
+    "8": 210
+  },
+  "output_bytes": 3149389
+}

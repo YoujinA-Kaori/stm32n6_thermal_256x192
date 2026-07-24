@@ -36,9 +36,14 @@
 	</natures>
 	<linkedResources>
 		<link>
-			<name>AI_App</name>
+			<name>YOLO_AI_App</name>
 			<type>2</type>
-			<locationURI>PARENT-2-PROJECT_LOC/ExtMemLoader/X-CUBE-AI/App</locationURI>
+			<locationURI>PARENT-2-PROJECT_LOC/yolo/npu/generated</locationURI>
+		</link>
+		<link>
+			<name>YOLO_Runtime</name>
+			<type>2</type>
+			<locationURI>PARENT-2-PROJECT_LOC/yolo/npu/st_runtime_v1000</locationURI>
 		</link>
 		<link>
 			<name>FileX_Common_Src</name>
@@ -69,11 +74,6 @@
 			<name>ThreadX_Port_Src</name>
 			<type>2</type>
 			<locationURI>PARENT-2-PROJECT_LOC/Middlewares/ST/threadx/ports/cortex_m55/gnu/src</locationURI>
-		</link>
-		<link>
-			<name>Middlewares/AI</name>
-			<type>2</type>
-			<locationURI>PARENT-2-PROJECT_LOC/Middlewares/ST/AI</locationURI>
 		</link>
 		<link>
 			<name>BSP/BQ27441/bq27441g1a.h</name>
@@ -334,11 +334,6 @@
 			<name>Application/User/Core/stm32n6xx_it.c</name>
 			<type>1</type>
 			<locationURI>PARENT-2-PROJECT_LOC/Appli/Core/Src/stm32n6xx_it.c</locationURI>
-		</link>
-		<link>
-			<name>Application/User/Core/thermal_ai_runtime.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/Appli/Core/Src/thermal_ai_runtime.c</locationURI>
 		</link>
 		<link>
 			<name>Application/User/Core/thermal_project_config.h</name>

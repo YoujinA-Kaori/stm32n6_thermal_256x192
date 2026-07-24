@@ -5,6 +5,7 @@
 #include <inttypes.h>
 
 #include "main.h"
+#include "linked_list.h"
 #include "RGBLCD/rgblcd.h"
 #include "thermal_project_config.h"
 
@@ -59,13 +60,18 @@
 #define CFG_TINY1C_CAL_LOW_WARM_TEMP14         5026U
 #define CFG_TINY1C_CAL_LOW_HOT_RAW             10603U
 #define CFG_TINY1C_CAL_LOW_HOT_TEMP14          10130U
+#define CFG_TINY1C_CAL_GLOBAL_OFFSET_TEMP14     400U
 #define CFG_TINY1C_PREVIEW_CONTRAST_DEFAULT_SLIDER 54U
 #define CFG_TINY1C_PREVIEW_MIRROR_DEFAULT_ENABLE  1U
 #define CFG_TINY1C_PREVIEW_FLIP_DEFAULT_ENABLE    1U
+#define CFG_TINY1C_FRAME_WORDS                    (CFG_TINY1C_FRAME_BYTES / sizeof(uint32_t))
+#define CFG_TINY1C_DMA_NODE_COUNT                  4U
+#define CFG_TINY1C_DMA_NODE_BYTES                  (CFG_TINY1C_FRAME_BYTES / CFG_TINY1C_DMA_NODE_COUNT)
+#define CFG_TINY1C_CAPTURE_RECOVERY_BACKOFF_MS    100U
 
 static volatile uint8_t g_tiny1c_frame_ready = 0U;
 static uint8_t g_tiny1c_raw_frame[CFG_TINY1C_FRAME_BYTES]
-__attribute__((section(".EXTRAM"), aligned(32)));
+__attribute__((aligned(32)));
 static uint16_t g_tiny1c_temp14_frame[CFG_TINY1C_FRAME_WIDTH * CFG_TINY1C_FRAME_HEIGHT]
 __attribute__((section(".EXTRAM"), aligned(32)));
 static uint16_t g_tiny1c_rgb565_frame[CFG_TINY1C_DISP_WIDTH * CFG_TINY1C_DISP_HEIGHT]
@@ -82,10 +88,230 @@ static volatile uint8_t g_tiny1c_gain_high = CFG_TINY1C_DEFAULT_HIGH_GAIN;
 static volatile uint32_t g_tiny1c_extrema_sequence = 0U;
 static volatile uint8_t g_tiny1c_extrema_valid = 0U;
 static volatile tiny1c_thermal_extrema_t g_tiny1c_extrema;
+static volatile uint32_t g_tiny1c_dma_restart_error_count = 0U;
+static volatile uint32_t g_tiny1c_dcmi_error_count = 0U;
+static volatile uint8_t g_tiny1c_dma_recovery_pending = 0U;
+static volatile uint32_t g_tiny1c_capture_diag_stage = 0U;
+static volatile uint32_t g_tiny1c_capture_error_code = HAL_DCMI_ERROR_NONE;
+static volatile uint32_t g_tiny1c_recovery_request_tick_ms = 0U;
+static volatile uint32_t g_tiny1c_vsync_count = 0U;
+static volatile uint32_t g_tiny1c_raw_frame_diag = 0U;
 static uint16_t g_tiny1c_calibration_high_lut[CFG_TINY1C_TEMP14_MAX + 1U]
 __attribute__((section(".EXTRAM"), aligned(32)));
 static uint16_t g_tiny1c_calibration_low_lut[CFG_TINY1C_TEMP14_MAX + 1U]
 __attribute__((section(".EXTRAM"), aligned(32)));
+
+_Static_assert((CFG_TINY1C_FRAME_BYTES % sizeof(uint32_t)) == 0U,
+               "HAL_DCMI_Start_DMA length must contain complete 32-bit words");
+_Static_assert((CFG_TINY1C_FRAME_BYTES % CFG_TINY1C_DMA_NODE_COUNT) == 0U,
+               "The combined frame must divide evenly across four DMA nodes");
+_Static_assert(CFG_TINY1C_DMA_NODE_BYTES <= DMA_CBR1_BNDT,
+               "Each GPDMA linked-list node must remain below 64 KiB");
+
+/**
+ * @brief Arm one complete frame through the HAL DCMI linked-list path.
+ * @param None
+ * @return HAL_StatusTypeDef HAL_OK when the next capture was armed.
+ */
+static HAL_StatusTypeDef tiny1c_thermal_app_arm_next_frame(void)
+{
+    HAL_StatusTypeDef status;
+
+    if ((hdcmi.DMA_Handle == NULL) ||
+        ((hdcmi.DMA_Handle->Mode & DMA_LINKEDLIST) != DMA_LINKEDLIST) ||
+        (hdcmi.DMA_Handle->LinkedListQueue == NULL) ||
+        (hdcmi.DMA_Handle->LinkedListQueue->Head == NULL) ||
+        (hdcmi.DMA_Handle->LinkedListQueue->NodeNumber < CFG_TINY1C_DMA_NODE_COUNT))
+    {
+        g_tiny1c_capture_error_code = HAL_DCMI_ERROR_DMA;
+        g_tiny1c_capture_diag_stage = 10U;
+        g_tiny1c_dma_restart_error_count++;
+        g_tiny1c_dma_recovery_pending = 1U;
+        g_tiny1c_recovery_request_tick_ms = HAL_GetTick();
+        return HAL_ERROR;
+    }
+
+    CLEAR_BIT(hdcmi.Instance->CR, DCMI_CR_CAPTURE);
+    __HAL_DCMI_DISABLE_IT(&hdcmi,
+                          DCMI_IT_LINE |
+                          DCMI_IT_VSYNC |
+                          DCMI_IT_FRAME |
+                          DCMI_IT_OVR |
+                          DCMI_IT_ERR);
+    __HAL_DCMI_CLEAR_FLAG(&hdcmi,
+                          DCMI_FLAG_FRAMERI |
+                          DCMI_FLAG_VSYNCRI |
+                          DCMI_FLAG_OVRRI |
+                          DCMI_FLAG_ERRRI);
+
+    hdcmi.State = HAL_DCMI_STATE_READY;
+    hdcmi.ErrorCode = HAL_DCMI_ERROR_NONE;
+    __HAL_DCMI_ENABLE_IT(&hdcmi, DCMI_IT_VSYNC | DCMI_IT_OVR | DCMI_IT_ERR);
+
+    /*
+     * The raw frame now lives in internal AXI SRAM.  Remove any dirty cache
+     * lines before GPDMA owns the buffer; the render path invalidates it again
+     * after frame completion before CPU reads.
+     */
+    SCB_CleanInvalidateDCache_by_Addr((uint32_t *)g_tiny1c_raw_frame,
+                                     (int32_t)CFG_TINY1C_FRAME_BYTES);
+
+    /*
+     * Use four fixed 49,152-byte destinations.  The two-node HAL fallback
+     * rewrites destinations from transfer-complete callbacks and can lose the
+     * first quarter of a continuously arriving 196,608-byte DCMI frame.
+     */
+    if (MX_CameraQueue_SetFrameBuffer((uint32_t)g_tiny1c_raw_frame,
+                                      CFG_TINY1C_DMA_NODE_BYTES) != HAL_OK)
+    {
+        g_tiny1c_capture_error_code = HAL_DCMI_ERROR_DMA;
+        g_tiny1c_capture_diag_stage = 10U;
+        g_tiny1c_dma_restart_error_count++;
+        g_tiny1c_dma_recovery_pending = 1U;
+        g_tiny1c_recovery_request_tick_ms = HAL_GetTick();
+        return HAL_ERROR;
+    }
+
+    /*
+     * Tiny1C keeps streaming continuously, while DCMI acquires one whole frame
+     * per request.  Snapshot mode protects the single EXTRAM buffer while the
+     * thermal thread decodes and renders the completed frame.
+     */
+    status = HAL_DCMI_Start_DMA(&hdcmi,
+                                DCMI_MODE_SNAPSHOT,
+                                (uint32_t)g_tiny1c_raw_frame,
+                                CFG_TINY1C_FRAME_WORDS);
+    if (status != HAL_OK)
+    {
+        g_tiny1c_dma_restart_error_count++;
+        hdcmi.ErrorCode |= HAL_DCMI_ERROR_DMA;
+        g_tiny1c_capture_error_code = hdcmi.ErrorCode;
+        g_tiny1c_capture_diag_stage = 10U;
+        g_tiny1c_dma_recovery_pending = 1U;
+        g_tiny1c_recovery_request_tick_ms = HAL_GetTick();
+        return HAL_ERROR;
+    }
+
+    /*
+     * The four linked-list nodes already have fixed destinations covering the
+     * complete frame.  The stock DCMI HAL uses XferSize != 0 to run its
+     * two-node ping-pong destination rewrite from every DMA item callback.
+     * Applying that rewrite to a four-node queue can modify a descriptor while
+     * GPDMA is advancing through it and leaves one 49,152-byte quarter stale.
+     * Keep the HAL frame interrupt handling, but disable only that destination
+     * rewrite for this fixed four-node queue.
+     */
+    hdcmi.XferSize = 0U;
+    hdcmi.XferCount = 0U;
+    hdcmi.XferTransferNumber = 0U;
+    __DMB();
+
+    g_tiny1c_dma_recovery_pending = 0U;
+    __DMB();
+    g_tiny1c_capture_diag_stage = 1U;
+    return HAL_OK;
+}
+
+/**
+ * @brief Validate and start the official DCMI/GPDMA linked-list capture path.
+ * @param None
+ * @return HAL_StatusTypeDef HAL_OK when capture was started.
+ */
+static HAL_StatusTypeDef tiny1c_thermal_app_start_dcmi_dma(void)
+{
+    DMA_HandleTypeDef *dma_handle = hdcmi.DMA_Handle;
+
+    if ((dma_handle == NULL) ||
+        ((dma_handle->Mode & DMA_LINKEDLIST) != DMA_LINKEDLIST) ||
+        (dma_handle->LinkedListQueue == NULL) ||
+        (dma_handle->LinkedListQueue->Head == NULL) ||
+        (dma_handle->LinkedListQueue->NodeNumber < CFG_TINY1C_DMA_NODE_COUNT))
+    {
+        return HAL_ERROR;
+    }
+
+    g_tiny1c_capture_diag_stage = 0U;
+    g_tiny1c_capture_error_code = HAL_DCMI_ERROR_NONE;
+    hdcmi.ErrorCode = HAL_DCMI_ERROR_NONE;
+    return tiny1c_thermal_app_arm_next_frame();
+}
+
+/**
+ * @brief Summarize the four raw-frame quarters and both possible Y14 byte orders.
+ * @param None
+ * @return None
+ */
+static void tiny1c_thermal_app_update_raw_frame_diag(void)
+{
+    uint32_t packed_diag = 0U;
+    uint32_t quarter_index;
+    const uint32_t quarter_bytes = CFG_TINY1C_FRAME_BYTES / 4U;
+    const uint16_t *temp_word =
+        (const uint16_t *)&g_tiny1c_raw_frame[CFG_TINY1C_FRAME_BYTES / 2U];
+    const uint32_t temp_word_count = CFG_TINY1C_TEMP_FRAME_BYTES / sizeof(uint16_t);
+    uint32_t normal_aligned_count = 0U;
+    uint32_t swapped_aligned_count = 0U;
+    uint32_t y14_sample_count = 0U;
+    uint32_t word_index;
+
+    for (quarter_index = 0U; quarter_index < 4U; quarter_index++)
+    {
+        const uint8_t *quarter = &g_tiny1c_raw_frame[quarter_index * quarter_bytes];
+        uint8_t min_byte = 0xFFU;
+        uint8_t max_byte = 0U;
+        uint32_t byte_index;
+        uint32_t range_level;
+
+        for (byte_index = 0U; byte_index < quarter_bytes; byte_index += 32U)
+        {
+            uint8_t value = quarter[byte_index];
+
+            if (value < min_byte)
+            {
+                min_byte = value;
+            }
+            if (value > max_byte)
+            {
+                max_byte = value;
+            }
+        }
+
+        range_level = ((uint32_t)max_byte - (uint32_t)min_byte) / 28U;
+        if (range_level > 9U)
+        {
+            range_level = 9U;
+        }
+        packed_diag |= range_level << (quarter_index * 4U);
+    }
+
+    for (word_index = 0U; word_index < temp_word_count; word_index += 16U)
+    {
+        uint16_t raw_word = temp_word[word_index];
+        uint16_t swapped_word = (uint16_t)((raw_word << 8U) | (raw_word >> 8U));
+
+        if ((raw_word & 0x0003U) == 0U)
+        {
+            normal_aligned_count++;
+        }
+        if ((swapped_word & 0x0003U) == 0U)
+        {
+            swapped_aligned_count++;
+        }
+        y14_sample_count++;
+    }
+
+    if (y14_sample_count != 0U)
+    {
+        uint32_t normal_score = (normal_aligned_count * 9U) / y14_sample_count;
+        uint32_t swapped_score = (swapped_aligned_count * 9U) / y14_sample_count;
+
+        packed_diag |= normal_score << 16U;
+        packed_diag |= swapped_score << 20U;
+    }
+
+    __DMB();
+    g_tiny1c_raw_frame_diag = packed_diag;
+}
 
 /**
  * @brief Map the new module's inverse raw response to Kelvin x 16.
@@ -148,18 +374,32 @@ static void tiny1c_thermal_app_build_calibration_luts(void)
 
     for (raw_temp14 = 0U; raw_temp14 <= CFG_TINY1C_TEMP14_MAX; raw_temp14++)
     {
-        g_tiny1c_calibration_high_lut[raw_temp14] =
+        uint32_t high_temp14 =
             tiny1c_thermal_app_interpolate_temp14((uint16_t)raw_temp14,
                                                    CFG_TINY1C_CAL_HIGH_COLD_RAW,
                                                    CFG_TINY1C_CAL_HIGH_COLD_TEMP14,
                                                    CFG_TINY1C_CAL_HIGH_WARM_RAW,
                                                    CFG_TINY1C_CAL_HIGH_WARM_TEMP14);
-        g_tiny1c_calibration_low_lut[raw_temp14] =
+        uint32_t low_temp14 =
             tiny1c_thermal_app_interpolate_temp14((uint16_t)raw_temp14,
                                                    CFG_TINY1C_CAL_LOW_WARM_RAW,
                                                    CFG_TINY1C_CAL_LOW_WARM_TEMP14,
                                                    CFG_TINY1C_CAL_LOW_HOT_RAW,
                                                    CFG_TINY1C_CAL_LOW_HOT_TEMP14);
+
+        high_temp14 += CFG_TINY1C_CAL_GLOBAL_OFFSET_TEMP14;
+        low_temp14 += CFG_TINY1C_CAL_GLOBAL_OFFSET_TEMP14;
+        if (high_temp14 > CFG_TINY1C_TEMP14_MAX)
+        {
+            high_temp14 = CFG_TINY1C_TEMP14_MAX;
+        }
+        if (low_temp14 > CFG_TINY1C_TEMP14_MAX)
+        {
+            low_temp14 = CFG_TINY1C_TEMP14_MAX;
+        }
+
+        g_tiny1c_calibration_high_lut[raw_temp14] = (uint16_t)high_temp14;
+        g_tiny1c_calibration_low_lut[raw_temp14] = (uint16_t)low_temp14;
     }
 }
 
@@ -863,6 +1103,7 @@ static void tiny1c_thermal_app_render_temperature_frame_2x(void)
     const uint8_t *temp_source_frame;
 
     SCB_InvalidateDCache_by_Addr((uint32_t *)g_tiny1c_raw_frame, (int32_t)CFG_TINY1C_FRAME_BYTES);
+    tiny1c_thermal_app_update_raw_frame_diag();
 
 #if (CFG_TINY1C_OUTPUT_IMAGE_AND_TEMP_ENABLE == 1U)
     temp_source_frame = &g_tiny1c_raw_frame[CFG_TINY1C_IMAGE_FRAME_WIDTH * CFG_TINY1C_IMAGE_FRAME_HEIGHT * CFG_TINY1C_BYTES_PER_PIXEL];
@@ -950,15 +1191,17 @@ ir_error_t tiny1c_thermal_app_start(void)
     HAL_Delay(20U);
 #endif
 
-    if (HAL_DCMI_Start_DMA(&hdcmi,
-                           DCMI_MODE_CONTINUOUS,
-                           (uint32_t)g_tiny1c_raw_frame,
-                           CFG_TINY1C_FRAME_BYTES / sizeof(uint32_t)) != HAL_OK)
+    g_tiny1c_frame_ready = 0U;
+    g_tiny1c_dma_recovery_pending = 0U;
+    g_tiny1c_capture_diag_stage = 0U;
+    g_tiny1c_capture_error_code = HAL_DCMI_ERROR_NONE;
+    g_tiny1c_recovery_request_tick_ms = 0U;
+    g_tiny1c_vsync_count = 0U;
+    if (tiny1c_thermal_app_start_dcmi_dma() != HAL_OK)
     {
         return IR_CONTROL_TRANSFER_FAIL;
     }
 
-    g_tiny1c_frame_ready = 0U;
     return IR_SUCCESS;
 }
 
@@ -969,8 +1212,154 @@ void tiny1c_thermal_app_process(void)
     if (g_tiny1c_frame_ready != 0U)
     {
         g_tiny1c_frame_ready = 0U;
+        /*
+         * Snapshot capture has stopped accepting pixels, but its circular DMA
+         * queue remains armed.  Abort it before the CPU reads the single frame
+         * buffer, then restart only after processing is complete.
+         */
+        (void)HAL_DCMI_Stop(&hdcmi);
+        g_tiny1c_capture_diag_stage = 5U;
+#if (CFG_TINY1C_CAPTURE_ONLY_DIAGNOSTIC != 0U)
+        /*
+         * Isolation build: prove that one complete DCMI/GPDMA frame can arrive
+         * without touching EXTRAM, decoding Y14, rendering RGB565, running AI,
+         * or rearming the camera.
+         */
+        g_tiny1c_capture_diag_stage = 3U;
+#else
         tiny1c_thermal_app_render_temperature_frame_2x();
         g_tiny1c_frame_counter++;
+        g_tiny1c_capture_diag_stage = 6U;
+        (void)tiny1c_thermal_app_arm_next_frame();
+#endif
+    }
+#if (CFG_TINY1C_CAPTURE_ONLY_DIAGNOSTIC == 0U)
+    else if (g_tiny1c_dma_recovery_pending != 0U)
+    {
+        uint32_t now_ms = HAL_GetTick();
+
+        if ((now_ms - g_tiny1c_recovery_request_tick_ms) >=
+            CFG_TINY1C_CAPTURE_RECOVERY_BACKOFF_MS)
+        {
+            /*
+             * Recovery runs in thread context.  Keeping it out of ERR/OVR IRQ
+             * context prevents a bad input timing condition from starving GUI.
+             */
+            (void)HAL_DCMI_Stop(&hdcmi);
+            (void)tiny1c_thermal_app_arm_next_frame();
+        }
+    }
+#endif
+}
+
+/**
+ * @brief Get the capture-only diagnostic stage.
+ * @param None
+ * @return uint32_t 0=idle, 1=armed, 2=DMA complete, 3=thread consumed.
+ */
+uint32_t tiny1c_thermal_app_get_capture_diag_stage(void)
+{
+    return g_tiny1c_capture_diag_stage;
+}
+
+/**
+ * @brief Get the number of DCMI/GPDMA errors observed since startup.
+ * @param None
+ * @return uint32_t Accumulated capture error count.
+ */
+uint32_t tiny1c_thermal_app_get_capture_error_count(void)
+{
+    return g_tiny1c_dcmi_error_count + g_tiny1c_dma_restart_error_count;
+}
+
+/**
+ * @brief Get the DCMI VSYNC event count.
+ * @param None
+ * @return uint32_t Accumulated VSYNC events.
+ */
+uint32_t tiny1c_thermal_app_get_vsync_count(void)
+{
+    return g_tiny1c_vsync_count;
+}
+
+/**
+ * @brief Get the current HAL linked-list transfer countdown.
+ * @param None
+ * @return uint32_t HAL segment count.
+ */
+uint32_t tiny1c_thermal_app_get_dma_segment_count(void)
+{
+    return hdcmi.XferCount;
+}
+
+/**
+ * @brief Get remaining bytes in the active GPDMA block.
+ * @param None
+ * @return uint32_t Current BNDT value, or zero when no DMA handle exists.
+ */
+uint32_t tiny1c_thermal_app_get_dma_block_remaining(void)
+{
+    if ((hdcmi.DMA_Handle == NULL) || (hdcmi.DMA_Handle->Instance == NULL))
+    {
+        return 0U;
+    }
+
+    return READ_REG(hdcmi.DMA_Handle->Instance->CBR1) & DMA_CBR1_BNDT;
+}
+
+/**
+ * @brief Get packed raw-frame quarter and Y14 byte-order diagnostics.
+ * @param None
+ * @return uint32_t Packed diagnostic value.
+ */
+uint32_t tiny1c_thermal_app_get_raw_frame_diag(void)
+{
+    return g_tiny1c_raw_frame_diag;
+}
+
+/**
+ * @brief Defer DCMI synchronization/overflow recovery to the thermal thread.
+ * @param dcmi_handle DCMI handle that reported the error.
+ * @return None
+ */
+void tiny1c_thermal_app_on_error(DCMI_HandleTypeDef *dcmi_handle)
+{
+    if ((dcmi_handle != NULL) && (dcmi_handle->Instance == DCMI))
+    {
+        uint32_t error_code = dcmi_handle->ErrorCode;
+
+        CLEAR_BIT(dcmi_handle->Instance->CR, DCMI_CR_CAPTURE);
+        __HAL_DCMI_DISABLE_IT(dcmi_handle,
+                              DCMI_IT_LINE |
+                              DCMI_IT_VSYNC |
+                              DCMI_IT_FRAME |
+                              DCMI_IT_OVR |
+                              DCMI_IT_ERR);
+        __HAL_DCMI_CLEAR_FLAG(dcmi_handle,
+                              DCMI_FLAG_FRAMERI |
+                              DCMI_FLAG_VSYNCRI |
+                              DCMI_FLAG_OVRRI |
+                              DCMI_FLAG_ERRRI);
+        g_tiny1c_dcmi_error_count++;
+        g_tiny1c_capture_error_code = error_code;
+        if ((error_code & HAL_DCMI_ERROR_DMA) != 0U)
+        {
+            g_tiny1c_capture_diag_stage = 10U;
+        }
+        else if ((error_code & HAL_DCMI_ERROR_OVR) != 0U)
+        {
+            g_tiny1c_capture_diag_stage = 9U;
+        }
+        else if ((error_code & HAL_DCMI_ERROR_SYNC) != 0U)
+        {
+            g_tiny1c_capture_diag_stage = 8U;
+        }
+        else
+        {
+            g_tiny1c_capture_diag_stage = 11U;
+        }
+        g_tiny1c_recovery_request_tick_ms = HAL_GetTick();
+        g_tiny1c_dma_recovery_pending = 1U;
     }
 }
 
@@ -980,7 +1369,22 @@ void tiny1c_thermal_app_on_frame_event(DCMI_HandleTypeDef *dcmi_handle)
 {
     if ((dcmi_handle != NULL) && (dcmi_handle->Instance == DCMI))
     {
+        g_tiny1c_capture_diag_stage = 4U;
+        __DMB();
         g_tiny1c_frame_ready = 1U;
+    }
+}
+
+/**
+ * @brief Record one DCMI VSYNC event without doing work in interrupt context.
+ * @param dcmi_handle DCMI handle that reported VSYNC.
+ * @return None
+ */
+void tiny1c_thermal_app_on_vsync_event(DCMI_HandleTypeDef *dcmi_handle)
+{
+    if ((dcmi_handle != NULL) && (dcmi_handle->Instance == DCMI))
+    {
+        g_tiny1c_vsync_count++;
     }
 }
 

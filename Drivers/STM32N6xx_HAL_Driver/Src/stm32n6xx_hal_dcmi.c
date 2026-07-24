@@ -436,6 +436,15 @@ HAL_StatusTypeDef HAL_DCMI_Start_DMA(DCMI_HandleTypeDef *hdcmi, uint32_t DCMI_Mo
         /* Set DMA destination address */
         hdcmi->DMA_Handle->LinkedListQueue->Head->LinkRegisters[NODE_CDAR_DEFAULT_OFFSET] = (uint32_t)pData;
 
+        /*
+         * The Cortex-M55 D-cache is not coherent with GPDMA.  Some generated
+         * projects only place nodes in .noncacheable without programming an
+         * MPU region for that section, so clean the descriptor before GPDMA
+         * fetches it.
+         */
+        SCB_CleanDCache_by_Addr((uint32_t *)hdcmi->DMA_Handle->LinkedListQueue->Head,
+                               (int32_t)sizeof(DMA_NodeTypeDef));
+
         status = HAL_DMAEx_List_Start_IT(hdcmi->DMA_Handle);
       }
       else
@@ -515,6 +524,15 @@ HAL_StatusTypeDef HAL_DCMI_Start_DMA(DCMI_HandleTypeDef *hdcmi, uint32_t DCMI_Mo
           ((DMA_NodeTypeDef *)((tmp1 & DMA_CLBAR_LBA) + \
                                (tmp2 & DMA_CLLR_LA)))->LinkRegisters[NODE_CDAR_DEFAULT_OFFSET] = \
                                    (uint32_t)pData + hdcmi->XferSize;
+
+          /*
+           * Both nodes contain links and transfer parameters consumed directly
+           * by GPDMA.  Publish the CPU-side updates before enabling the channel.
+           */
+          SCB_CleanDCache_by_Addr((uint32_t *)hdcmi->DMA_Handle->LinkedListQueue->Head,
+                                 (int32_t)sizeof(DMA_NodeTypeDef));
+          SCB_CleanDCache_by_Addr((uint32_t *)((tmp1 & DMA_CLBAR_LBA) + (tmp2 & DMA_CLLR_LA)),
+                                 (int32_t)sizeof(DMA_NodeTypeDef));
 
           if (HAL_DMAEx_List_Start_IT(hdcmi->DMA_Handle) != HAL_OK)
           {
@@ -784,6 +802,16 @@ void HAL_DCMI_IRQHandler(DCMI_HandleTypeDef *hdcmi)
   {
     /* Clear the VSYNC flag */
     __HAL_DCMI_CLEAR_FLAG(hdcmi, DCMI_FLAG_VSYNCRI);
+
+    /*
+     * Keep the linked-list destination update state aligned with the sensor
+     * frame boundary.  This is the STM32N6 HAL v1.4.0 DCMI/GPDMA continuous
+     * hardware-synchronization fix.
+     */
+    if ((hdcmi->Instance->CR & DCMI_CR_CM) == DCMI_MODE_CONTINUOUS)
+    {
+      hdcmi->XferCount = hdcmi->XferTransferNumber;
+    }
 
     /* VSYNC Callback */
 #if (USE_HAL_DCMI_REGISTER_CALLBACKS == 1)
@@ -1317,6 +1345,12 @@ static void DCMI_DMAXferCplt(DMA_HandleTypeDef *hdma)
 
       __HAL_DCMI_ENABLE_IT(hdcmi, DCMI_IT_FRAME);
     }
+
+    /*
+     * The destination update above is for a future linked-list execution.
+     * Clean it now so GPDMA cannot reload a stale CDAR from D-cache-backed RAM.
+     */
+    SCB_CleanDCache_by_Addr((uint32_t *)pnode, (int32_t)sizeof(DMA_NodeTypeDef));
   }
   else  /* Snapshot Mode */
   {

@@ -40,6 +40,8 @@ void MX_GPDMA1_Init(void);
 
 /* USER CODE BEGIN Prototypes */
 
+extern DMA_HandleTypeDef handle_GPDMA1_Channel15;
+
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

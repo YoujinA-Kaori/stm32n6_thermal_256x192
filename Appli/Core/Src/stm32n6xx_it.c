@@ -58,8 +58,8 @@
 /* External variables --------------------------------------------------------*/
 extern DCMI_HandleTypeDef hdcmi;
 extern DCMIPP_HandleTypeDef hdcmipp;
-extern DMA_HandleTypeDef handle_HPDMA1_Channel15;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel0;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel15;
 extern UART_HandleTypeDef huart1;
 extern TIM_HandleTypeDef htim7;
 
@@ -209,17 +209,17 @@ void DCMIPP_IRQHandler(void)
 }
 
 /**
-  * @brief This function handles HPDMA1 Channel 15 global interrupt.
-  */
-void HPDMA1_Channel15_IRQHandler(void)
+ * @brief This function handles GPDMA1 Channel 15 global interrupt.
+ */
+void GPDMA1_Channel15_IRQHandler(void)
 {
-  /* USER CODE BEGIN HPDMA1_Channel15_IRQn 0 */
+  /* USER CODE BEGIN GPDMA1_Channel15_IRQn 0 */
 
-  /* USER CODE END HPDMA1_Channel15_IRQn 0 */
-  HAL_DMA_IRQHandler(&handle_HPDMA1_Channel15);
-  /* USER CODE BEGIN HPDMA1_Channel15_IRQn 1 */
+  /* USER CODE END GPDMA1_Channel15_IRQn 0 */
+  HAL_DMA_IRQHandler(&handle_GPDMA1_Channel15);
+  /* USER CODE BEGIN GPDMA1_Channel15_IRQn 1 */
 
-  /* USER CODE END HPDMA1_Channel15_IRQn 1 */
+  /* USER CODE END GPDMA1_Channel15_IRQn 1 */
 }
 
 /**

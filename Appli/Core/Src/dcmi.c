@@ -19,8 +19,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "dcmi.h"
-#include "hpdma.h"
-#include "linked_list.h"
+#include "gpdma.h"
 
 /* USER CODE BEGIN 0 */
 
@@ -57,15 +56,7 @@ void MX_DCMI_Init(void)
   }
   /* USER CODE BEGIN DCMI_Init 2 */
 
-  if (MX_CameraQueue_Config() != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_DMAEx_List_LinkQ(&handle_HPDMA1_Channel15, &CameraQueue) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  __HAL_LINKDMA(&hdcmi, DMA_Handle, handle_HPDMA1_Channel15);
+  __HAL_LINKDMA(&hdcmi, DMA_Handle, handle_GPDMA1_Channel15);
 
   /* USER CODE END DCMI_Init 2 */
 
@@ -80,11 +71,26 @@ void HAL_DCMI_MspInit(DCMI_HandleTypeDef* dcmiHandle)
   {
   /* USER CODE BEGIN DCMI_MspInit 0 */
 
+    /*
+     * STM32CubeMX 6.16 currently emits RCC_PERIPHCLK_DCMIPP here even when
+     * RCC.PSSIClockSelection is stored in the multi-context .ioc.  Configure
+     * the actual DCMI/PSSI kernel clock in a preserved user section so a later
+     * code generation cannot silently remove it.
+     */
+    RCC_PeriphCLKInitTypeDef PssiClkInitStruct = {0};
+    PssiClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_PSSI;
+    PssiClkInitStruct.PssiClockSelection = RCC_PSSICLKSOURCE_HCLK;
+    if (HAL_RCCEx_PeriphCLKConfig(&PssiClkInitStruct) != HAL_OK)
+    {
+      Error_Handler();
+    }
+
   /* USER CODE END DCMI_MspInit 0 */
 
   /** Initializes the peripherals clock
   */
-    PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_DCMIPP;
+    PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_PSSI;
+    PeriphClkInitStruct.PssiClockSelection = RCC_PSSICLKSOURCE_HCLK;
     if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct) != HAL_OK)
     {
       Error_Handler();
@@ -150,6 +156,10 @@ void HAL_DCMI_MspInit(DCMI_HandleTypeDef* dcmiHandle)
     HAL_NVIC_EnableIRQ(DCMI_PSSI_IRQn);
   /* USER CODE BEGIN DCMI_MspInit 1 */
 
+    /* DCMI frame completion is delivered through GPDMA1 channel 15. */
+    HAL_NVIC_SetPriority(GPDMA1_Channel15_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(GPDMA1_Channel15_IRQn);
+
   /* USER CODE END DCMI_MspInit 1 */
   }
 }
@@ -190,6 +200,8 @@ void HAL_DCMI_MspDeInit(DCMI_HandleTypeDef* dcmiHandle)
     HAL_NVIC_DisableIRQ(DCMI_PSSI_IRQn);
   /* USER CODE BEGIN DCMI_MspDeInit 1 */
 
+    HAL_NVIC_DisableIRQ(GPDMA1_Channel15_IRQn);
+
   /* USER CODE END DCMI_MspDeInit 1 */
   }
 }
@@ -197,4 +209,3 @@ void HAL_DCMI_MspDeInit(DCMI_HandleTypeDef* dcmiHandle)
 /* USER CODE BEGIN 1 */
 
 /* USER CODE END 1 */
-

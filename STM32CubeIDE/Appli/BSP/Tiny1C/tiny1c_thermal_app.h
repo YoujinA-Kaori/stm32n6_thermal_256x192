@@ -5,6 +5,14 @@
 #include "dcmi.h"
 #include "tiny1c_vdcmd_app.h"
 
+#ifndef CFG_TINY1C_CAPTURE_ONLY_DIAGNOSTIC
+#define CFG_TINY1C_CAPTURE_ONLY_DIAGNOSTIC 0U
+#endif
+
+#ifndef CFG_TINY1C_REPAIR_DIAGNOSTIC
+#define CFG_TINY1C_REPAIR_DIAGNOSTIC 0U
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,6 +48,62 @@ void tiny1c_thermal_app_process(void);
  * @return None
  */
 void tiny1c_thermal_app_on_frame_event(DCMI_HandleTypeDef *dcmi_handle);
+
+/**
+ * @brief Count DCMI VSYNC events for first-frame capture diagnostics.
+ * @param dcmi_handle Pointer to the DCMI handle.
+ * @return None
+ */
+void tiny1c_thermal_app_on_vsync_event(DCMI_HandleTypeDef *dcmi_handle);
+
+/**
+ * @brief Handle a DCMI synchronization or overflow error.
+ * @param dcmi_handle Pointer to the DCMI handle.
+ * @return None
+ */
+void tiny1c_thermal_app_on_error(DCMI_HandleTypeDef *dcmi_handle);
+
+/**
+ * @brief Get the capture-only diagnostic stage.
+ * @param None
+ * @return uint32_t Capture stage; 8 and above identify a capture error.
+ */
+uint32_t tiny1c_thermal_app_get_capture_diag_stage(void);
+
+/**
+ * @brief Get the accumulated DCMI/GPDMA capture error count.
+ * @param None
+ * @return uint32_t Number of capture errors observed since startup.
+ */
+uint32_t tiny1c_thermal_app_get_capture_error_count(void);
+
+/**
+ * @brief Get the accumulated DCMI VSYNC event count.
+ * @param None
+ * @return uint32_t Number of VSYNC events observed since startup.
+ */
+uint32_t tiny1c_thermal_app_get_vsync_count(void);
+
+/**
+ * @brief Get the HAL DCMI linked-list segment countdown.
+ * @param None
+ * @return uint32_t Remaining HAL segment-update count.
+ */
+uint32_t tiny1c_thermal_app_get_dma_segment_count(void);
+
+/**
+ * @brief Get the current GPDMA block byte countdown.
+ * @param None
+ * @return uint32_t Remaining bytes in the active linked-list block.
+ */
+uint32_t tiny1c_thermal_app_get_dma_block_remaining(void);
+
+/**
+ * @brief Get packed raw-frame quarter and Y14 byte-order diagnostics.
+ * @param None
+ * @return uint32_t Q0..Q3 range levels in nibbles 0..3, normal/swapped Y14 scores in nibbles 4..5.
+ */
+uint32_t tiny1c_thermal_app_get_raw_frame_diag(void);
 
 /**
  * @brief Get the latest decoded Y14 temperature frame buffer.

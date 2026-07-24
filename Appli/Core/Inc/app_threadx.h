@@ -28,6 +28,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include <stdint.h>
 #include "tx_api.h"
+#include "yolov8n_runtime.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -56,10 +57,13 @@ typedef struct
   int16_t offset_y;
   uint16_t scale_permille;
   uint8_t visible_alpha;
+  uint8_t rotation_quadrants;
+  uint8_t flip_horizontal;
+  uint8_t flip_vertical;
 } app_camera_alignment_t;
 
-#define CFG_APP_THERMAL_AI_SNAPSHOT_MAX_BOXES  8U
-#define CFG_APP_THERMAL_AI_SNAPSHOT_LABEL_LEN  32U
+#define CFG_APP_YOLOV8N_SNAPSHOT_MAX_BOXES  YOLOV8N_MAX_DETECTIONS
+#define CFG_APP_YOLOV8N_SNAPSHOT_LABEL_LEN  32U
 
 typedef struct
 {
@@ -69,8 +73,8 @@ typedef struct
   uint16_t width;
   uint16_t height;
   uint32_t border_color_rgb888;
-  char label_text[CFG_APP_THERMAL_AI_SNAPSHOT_LABEL_LEN];
-} app_thermal_ai_snapshot_box_t;
+  char label_text[CFG_APP_YOLOV8N_SNAPSHOT_LABEL_LEN];
+} app_yolov8n_snapshot_box_t;
 
 /* USER CODE END ET */
 
@@ -82,9 +86,6 @@ typedef struct
 /* Private defines -----------------------------------------------------------*/
 
 /* USER CODE BEGIN PD */
-/* Keep CACHEAXI out of the thermal-AI path for now.
-   The current priority is stable board-side detection rather than peak AI throughput. */
-#define CFG_THERMAL_AI_DIAG_DISABLE_NPU_CACHE 1U
 
 /* USER CODE END PD */
 
@@ -106,14 +107,15 @@ void MX_ThreadX_Init(void);
 void app_uart_request_file_mode(uint32_t hold_mask);
 void app_uart_release_file_mode(uint32_t hold_mask);
 uint8_t app_uart_is_file_mode_active(void);
-void app_thermal_ai_set_enabled(uint8_t enable);
-uint8_t app_thermal_ai_is_enabled(void);
-void app_thermal_ai_set_preview_pseudo_mode(uint8_t pseudo_mode);
-uint8_t app_thermal_ai_get_preview_pseudo_mode(void);
-uint32_t app_thermal_ai_snapshot_collect_boxes(uint8_t fullscreen,
-                                               app_thermal_ai_snapshot_box_t *box_array,
-                                               uint32_t max_boxes);
+void app_yolov8n_set_enabled(uint8_t enable);
+uint8_t app_yolov8n_is_enabled(void);
+uint8_t app_yolov8n_get_overlay_text(char *buffer, uint32_t buffer_size);
+uint32_t app_yolov8n_snapshot_collect_boxes(uint8_t fullscreen,
+                                            app_yolov8n_snapshot_box_t *box_array,
+                                            uint32_t max_boxes);
 void app_imx219_on_frame_event(void);
+void app_imx219_on_dcmipp_error(uint32_t error_code);
+void app_imx219_on_csi_line_error(uint32_t data_lane, uint32_t error_code);
 void app_camera_view_set_mode(app_camera_view_mode_t mode);
 app_camera_view_mode_t app_camera_view_get_mode(void);
 void app_camera_alignment_get(app_camera_alignment_t *alignment);
@@ -121,6 +123,9 @@ void app_camera_alignment_adjust(int16_t delta_x,
                                  int16_t delta_y,
                                  int16_t delta_scale_permille,
                                  int16_t delta_alpha);
+void app_camera_alignment_rotate_90(void);
+void app_camera_alignment_toggle_flip_horizontal(void);
+void app_camera_alignment_toggle_flip_vertical(void);
 void app_camera_alignment_reset(void);
 
 /* USER CODE END EFP */

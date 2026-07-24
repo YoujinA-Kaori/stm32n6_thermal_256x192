@@ -12,6 +12,9 @@ extern "C" {
 #define APP_CAMERA_IMX219_ERROR_I2C_LOCK    -2
 #define APP_CAMERA_IMX219_ERROR_I2C         -3
 #define APP_CAMERA_IMX219_ERROR_CHIP_ID     -4
+#define APP_CAMERA_IMX219_ERROR_DCMIPP      -5
+#define APP_CAMERA_IMX219_ERROR_CSI         -6
+#define APP_CAMERA_IMX219_ERROR_NO_FRAME    -7
 
 extern volatile uint32_t g_app_camera_imx219_last_reg;
 extern volatile uint32_t g_app_camera_imx219_last_error;
@@ -19,6 +22,7 @@ extern volatile uint32_t g_app_camera_imx219_last_hal_status;
 extern volatile uint32_t g_app_camera_imx219_transfer_count;
 extern volatile uint32_t g_app_camera_imx219_readback_status;
 extern volatile uint32_t g_app_camera_imx219_readback_lane_mode;
+extern volatile uint32_t g_app_camera_imx219_readback_dphy_ctrl;
 extern volatile uint32_t g_app_camera_imx219_readback_data_format0;
 extern volatile uint32_t g_app_camera_imx219_readback_data_format1;
 extern volatile uint32_t g_app_camera_imx219_readback_test_pattern;
@@ -44,6 +48,9 @@ extern volatile uint32_t g_app_camera_imx219_readback_binning_h;
 extern volatile uint32_t g_app_camera_imx219_readback_binning_v;
 extern volatile uint32_t g_app_camera_imx219_readback_pll_vt_mpy;
 extern volatile uint32_t g_app_camera_imx219_readback_pll_op_mpy;
+extern volatile uint32_t g_app_camera_imx219_readback_prepll_op_div;
+extern volatile uint32_t g_app_camera_imx219_readback_oppxck_div;
+extern volatile uint32_t g_app_camera_imx219_readback_opsyck_div;
 
 typedef struct
 {

@@ -198,6 +198,9 @@ typedef enum
     CAMERA_ALIGN_ZOOM_IN,
     CAMERA_ALIGN_ALPHA_DOWN,
     CAMERA_ALIGN_ALPHA_UP,
+    CAMERA_ALIGN_ROTATE_90,
+    CAMERA_ALIGN_FLIP_HORIZONTAL,
+    CAMERA_ALIGN_FLIP_VERTICAL,
     CAMERA_ALIGN_STEP_TOGGLE,
     CAMERA_ALIGN_RESET
 } thermal_gui_camera_align_action_t;
@@ -245,12 +248,15 @@ static void thermal_gui_camera_controls_refresh(void)
     {
         (void)snprintf(value_text,
                        sizeof(value_text),
-                       "SCALE %u.%u%%\nX %+d px   Y %+d px\nALPHA %u%%",
+                       "S %u.%u%%  X %+d  Y %+d\nHOT %u%%  R%u  H%u V%u",
                        (unsigned int)(alignment.scale_permille / 10U),
                        (unsigned int)(alignment.scale_permille % 10U),
                        (int)alignment.offset_x,
                        (int)alignment.offset_y,
-                       (unsigned int)(((uint32_t)alignment.visible_alpha * 100U + 127U) / 255U));
+                       (unsigned int)(((uint32_t)alignment.visible_alpha * 100U + 127U) / 255U),
+                       (unsigned int)((alignment.rotation_quadrants & 0x03U) * 90U),
+                       (unsigned int)alignment.flip_horizontal,
+                       (unsigned int)alignment.flip_vertical);
         lv_label_set_text(g_camera_alignment_value_label, value_text);
     }
 
@@ -262,6 +268,17 @@ static void thermal_gui_camera_controls_refresh(void)
 }
 
 /**
+ * @brief Select one camera mode and refresh the footer/calibration controls.
+ * @param mode Requested camera view mode.
+ * @return None.
+ */
+void thermal_gui_camera_select_mode(app_camera_view_mode_t mode)
+{
+    app_camera_view_set_mode(mode);
+    thermal_gui_camera_controls_refresh();
+}
+
+/**
  * @brief Handle one footer camera-mode selection.
  * @param e LVGL event descriptor; user data carries app_camera_view_mode_t.
  * @return None.
@@ -270,8 +287,7 @@ static void thermal_gui_camera_mode_event_cb(lv_event_t *e)
 {
     app_camera_view_mode_t mode = (app_camera_view_mode_t)(uintptr_t)lv_event_get_user_data(e);
 
-    app_camera_view_set_mode(mode);
-    thermal_gui_camera_controls_refresh();
+    thermal_gui_camera_select_mode(mode);
 }
 
 /**
@@ -315,6 +331,15 @@ static void thermal_gui_camera_alignment_event_cb(lv_event_t *e)
             break;
         case CAMERA_ALIGN_ALPHA_UP:
             app_camera_alignment_adjust(0, 0, 0, alpha_step);
+            break;
+        case CAMERA_ALIGN_ROTATE_90:
+            app_camera_alignment_rotate_90();
+            break;
+        case CAMERA_ALIGN_FLIP_HORIZONTAL:
+            app_camera_alignment_toggle_flip_horizontal();
+            break;
+        case CAMERA_ALIGN_FLIP_VERTICAL:
+            app_camera_alignment_toggle_flip_vertical();
             break;
         case CAMERA_ALIGN_STEP_TOGGLE:
             g_camera_alignment_coarse_step = (g_camera_alignment_coarse_step == 0U) ? 1U : 0U;
@@ -380,7 +405,7 @@ static void thermal_gui_camera_controls_create(lv_ui *ui)
 
     g_camera_alignment_value_label = lv_label_create(g_camera_alignment_panel);
     lv_obj_set_pos(g_camera_alignment_value_label, 16, 36);
-    lv_obj_set_size(g_camera_alignment_value_label, 260, 60);
+    lv_obj_set_size(g_camera_alignment_value_label, 260, 44);
     lv_obj_set_style_text_font(g_camera_alignment_value_label, &lv_font_montserratMedium_19, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_color(g_camera_alignment_value_label, lv_color_hex(0xf0f4f7U), LV_PART_MAIN | LV_STATE_DEFAULT);
 
@@ -389,26 +414,29 @@ static void thermal_gui_camera_controls_create(lv_ui *ui)
     lv_obj_add_event_cb(button, thermal_gui_camera_alignment_event_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)(_action)); \
 } while (0)
 
-    CAMERA_ALIGN_BUTTON("UP", 107, 96, 78, CAMERA_ALIGN_UP);
-    CAMERA_ALIGN_BUTTON("LEFT", 18, 140, 78, CAMERA_ALIGN_LEFT);
-    CAMERA_ALIGN_BUTTON("DOWN", 107, 140, 78, CAMERA_ALIGN_DOWN);
-    CAMERA_ALIGN_BUTTON("RIGHT", 196, 140, 78, CAMERA_ALIGN_RIGHT);
-    CAMERA_ALIGN_BUTTON("ZOOM -", 18, 184, 122, CAMERA_ALIGN_ZOOM_OUT);
-    CAMERA_ALIGN_BUTTON("ZOOM +", 152, 184, 122, CAMERA_ALIGN_ZOOM_IN);
-    CAMERA_ALIGN_BUTTON("ALPHA -", 18, 228, 122, CAMERA_ALIGN_ALPHA_DOWN);
-    CAMERA_ALIGN_BUTTON("ALPHA +", 152, 228, 122, CAMERA_ALIGN_ALPHA_UP);
+    CAMERA_ALIGN_BUTTON("UP", 107, 80, 78, CAMERA_ALIGN_UP);
+    CAMERA_ALIGN_BUTTON("LEFT", 18, 120, 78, CAMERA_ALIGN_LEFT);
+    CAMERA_ALIGN_BUTTON("DOWN", 107, 120, 78, CAMERA_ALIGN_DOWN);
+    CAMERA_ALIGN_BUTTON("RIGHT", 196, 120, 78, CAMERA_ALIGN_RIGHT);
+    CAMERA_ALIGN_BUTTON("ZOOM -", 18, 160, 122, CAMERA_ALIGN_ZOOM_OUT);
+    CAMERA_ALIGN_BUTTON("ZOOM +", 152, 160, 122, CAMERA_ALIGN_ZOOM_IN);
+    CAMERA_ALIGN_BUTTON("HOT -", 18, 200, 122, CAMERA_ALIGN_ALPHA_DOWN);
+    CAMERA_ALIGN_BUTTON("HOT +", 152, 200, 122, CAMERA_ALIGN_ALPHA_UP);
+    CAMERA_ALIGN_BUTTON("ROT 90", 18, 240, 78, CAMERA_ALIGN_ROTATE_90);
+    CAMERA_ALIGN_BUTTON("FLIP H", 107, 240, 78, CAMERA_ALIGN_FLIP_HORIZONTAL);
+    CAMERA_ALIGN_BUTTON("FLIP V", 196, 240, 78, CAMERA_ALIGN_FLIP_VERTICAL);
 
     g_camera_alignment_step_button = thermal_gui_create_custom_button(g_camera_alignment_panel,
                                                                        "STEP 1",
                                                                        18,
-                                                                       272,
+                                                                       280,
                                                                        122,
                                                                        0xffa23aU);
     lv_obj_add_event_cb(g_camera_alignment_step_button,
                         thermal_gui_camera_alignment_event_cb,
                         LV_EVENT_CLICKED,
                         (void *)(uintptr_t)CAMERA_ALIGN_STEP_TOGGLE);
-    CAMERA_ALIGN_BUTTON("RESET", 152, 272, 122, CAMERA_ALIGN_RESET);
+    CAMERA_ALIGN_BUTTON("RESET", 152, 280, 122, CAMERA_ALIGN_RESET);
 #undef CAMERA_ALIGN_BUTTON
 
     thermal_gui_camera_controls_refresh();
@@ -696,13 +724,14 @@ static void thermal_gui_snapshot_draw_ai_boxes(lv_obj_t *canvas,
                                                lv_obj_t *image_obj,
                                                uint8_t fullscreen_mode)
 {
-    app_thermal_ai_snapshot_box_t box_list[CFG_APP_THERMAL_AI_SNAPSHOT_MAX_BOXES];
+    app_yolov8n_snapshot_box_t box_list[CFG_APP_YOLOV8N_SNAPSHOT_MAX_BOXES];
     uint32_t box_count;
     uint32_t box_index;
     lv_coord_t image_width;
     lv_coord_t image_height;
     lv_draw_rect_dsc_t rect_dsc;
     lv_draw_label_dsc_t label_dsc;
+    char yolo_status[24];
 
     if ((canvas == NULL) || (image_obj == NULL))
     {
@@ -711,9 +740,27 @@ static void thermal_gui_snapshot_draw_ai_boxes(lv_obj_t *canvas,
 
     image_width = lv_obj_get_width(image_obj);
     image_height = lv_obj_get_height(image_obj);
-    box_count = app_thermal_ai_snapshot_collect_boxes(fullscreen_mode,
-                                                      box_list,
-                                                      CFG_APP_THERMAL_AI_SNAPSHOT_MAX_BOXES);
+    if (app_yolov8n_get_overlay_text(yolo_status, sizeof(yolo_status)) != 0U)
+    {
+        lv_draw_rect_dsc_t status_bg_dsc;
+
+        lv_draw_rect_dsc_init(&status_bg_dsc);
+        status_bg_dsc.bg_opa = LV_OPA_70;
+        status_bg_dsc.bg_color = lv_color_black();
+        status_bg_dsc.border_width = 0;
+        status_bg_dsc.radius = 3;
+        lv_canvas_draw_rect(canvas, 4, 4, 126, 22, &status_bg_dsc);
+
+        lv_draw_label_dsc_init(&label_dsc);
+        label_dsc.color = lv_color_white();
+        label_dsc.font = &lv_font_montserratMedium_19;
+        label_dsc.align = LV_TEXT_ALIGN_LEFT;
+        lv_canvas_draw_text(canvas, 8, 5, 118, &label_dsc, yolo_status);
+    }
+
+    box_count = app_yolov8n_snapshot_collect_boxes(fullscreen_mode,
+                                                    box_list,
+                                                    CFG_APP_YOLOV8N_SNAPSHOT_MAX_BOXES);
     for (box_index = 0U; box_index < box_count; box_index++)
     {
         lv_coord_t local_x;
@@ -760,7 +807,7 @@ static void thermal_gui_snapshot_draw_ai_boxes(lv_obj_t *canvas,
 
         lv_draw_rect_dsc_init(&rect_dsc);
         rect_dsc.bg_opa = LV_OPA_TRANSP;
-        rect_dsc.border_width = 3;
+        rect_dsc.border_width = 1;
         rect_dsc.border_opa = LV_OPA_COVER;
         rect_dsc.border_color = lv_color_hex(box_list[box_index].border_color_rgb888);
         rect_dsc.radius = 0;
@@ -770,6 +817,18 @@ static void thermal_gui_snapshot_draw_ai_boxes(lv_obj_t *canvas,
         {
             lv_draw_rect_dsc_t label_bg_dsc;
             lv_coord_t label_y = (local_y >= 22) ? (lv_coord_t)(local_y - 22) : local_y;
+            lv_coord_t label_width =
+                (lv_coord_t)(((uint32_t)strlen(box_list[box_index].label_text) * 10U) + 8U);
+            lv_coord_t label_x = local_x;
+
+            if (label_width > image_width)
+            {
+                label_width = image_width;
+            }
+            if ((label_x + label_width) > image_width)
+            {
+                label_x = (lv_coord_t)(image_width - label_width);
+            }
 
             lv_draw_rect_dsc_init(&label_bg_dsc);
             label_bg_dsc.bg_opa = LV_OPA_60;
@@ -778,13 +837,18 @@ static void thermal_gui_snapshot_draw_ai_boxes(lv_obj_t *canvas,
             label_bg_dsc.border_opa = LV_OPA_COVER;
             label_bg_dsc.border_color = lv_color_hex(box_list[box_index].border_color_rgb888);
             label_bg_dsc.radius = 4;
-            lv_canvas_draw_rect(canvas, local_x, label_y, 84, 20, &label_bg_dsc);
+            lv_canvas_draw_rect(canvas, label_x, label_y, label_width, 20, &label_bg_dsc);
 
             lv_draw_label_dsc_init(&label_dsc);
             label_dsc.color = lv_color_white();
             label_dsc.font = &lv_font_montserratMedium_19;
             label_dsc.align = LV_TEXT_ALIGN_LEFT;
-            lv_canvas_draw_text(canvas, local_x + 4, label_y + 2, 76, &label_dsc, box_list[box_index].label_text);
+            lv_canvas_draw_text(canvas,
+                                label_x + 4,
+                                label_y + 2,
+                                (lv_coord_t)(label_width - 8),
+                                &label_dsc,
+                                box_list[box_index].label_text);
         }
     }
 }

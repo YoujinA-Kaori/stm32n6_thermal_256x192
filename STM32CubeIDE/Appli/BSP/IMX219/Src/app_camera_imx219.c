@@ -6,9 +6,10 @@
 #define IMX219_I2C_ADDR_7BIT          0x10U
 #define IMX219_I2C_ADDR_HAL           (IMX219_I2C_ADDR_7BIT << 1)
 #define IMX219_I2C_TIMEOUT_MS         100U
-/* IMX219 background control must not stall interactive Tiny1C commands. If the
- * shared bus is busy, the low-rate camera control loop skips/retries later. */
-#define IMX219_I2C_LOCK_WAIT_MS       20U
+/* IMX219 bring-up is a low-priority task. Waiting for the shared Tiny1C /
+ * battery transaction is preferable to aborting a partially programmed
+ * sensor and repeatedly power-cycling the CSI link. */
+#define IMX219_I2C_LOCK_WAIT_MS       2000U
 #define IMX219_CHIP_ID                0x0219U
 
 #define IMX219_REG_CHIP_ID            0x0000U
@@ -49,11 +50,11 @@
 
 #define IMX219_FULL_WIDTH             3280U
 #define IMX219_FULL_HEIGHT            2464U
-#define IMX219_640X480_LINE_LENGTH    3560U
-#define IMX219_640X480_FRAME_LENGTH_15FPS 3412U
-#define IMX219_640X480_DEFAULT_EXPOSURE_LINES 0x0D00U
-#define IMX219_640X480_DEFAULT_ANALOG_GAIN    0x0080U
-#define IMX219_640X480_DEFAULT_DIGITAL_GAIN   0x0100U
+#define IMX219_15FPS_LINE_LENGTH              3560U
+#define IMX219_15FPS_FRAME_LENGTH             3412U
+#define IMX219_DEFAULT_EXPOSURE_LINES          0x0D00U
+#define IMX219_DEFAULT_ANALOG_GAIN             0x0080U
+#define IMX219_DEFAULT_DIGITAL_GAIN            0x0100U
 #define IMX219_TEST_PATTERN_COLOR_BARS 0x0002U
 #define IMX219_POWER_OFF_DELAY_MS      20U
 #define IMX219_POWER_ON_DELAY_MS       20U
@@ -72,6 +73,7 @@ volatile uint32_t g_app_camera_imx219_last_hal_status = HAL_OK;
 volatile uint32_t g_app_camera_imx219_transfer_count = 0U;
 volatile uint32_t g_app_camera_imx219_readback_status = APP_CAMERA_IMX219_OK;
 volatile uint32_t g_app_camera_imx219_readback_lane_mode = 0xffffffffU;
+volatile uint32_t g_app_camera_imx219_readback_dphy_ctrl = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_data_format0 = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_data_format1 = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_test_pattern = 0xffffffffU;
@@ -97,6 +99,9 @@ volatile uint32_t g_app_camera_imx219_readback_binning_h = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_binning_v = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_pll_vt_mpy = 0xffffffffU;
 volatile uint32_t g_app_camera_imx219_readback_pll_op_mpy = 0xffffffffU;
+volatile uint32_t g_app_camera_imx219_readback_prepll_op_div = 0xffffffffU;
+volatile uint32_t g_app_camera_imx219_readback_oppxck_div = 0xffffffffU;
+volatile uint32_t g_app_camera_imx219_readback_opsyck_div = 0xffffffffU;
 
 static const AppCameraIMX219Reg_t g_imx219_vendor_regs[] =
 {
@@ -124,14 +129,12 @@ static const AppCameraIMX219Reg_t g_imx219_base_regs[] =
 {
   {IMX219_REG_CSI_LANE_MODE,    0x0001U, 1U},
   {IMX219_REG_DPHY_CTRL,        0x0000U, 1U},
-  {IMX219_REG_LINE_LENGTH_A,    IMX219_640X480_LINE_LENGTH, 2U},
+  {IMX219_REG_LINE_LENGTH_A,    IMX219_15FPS_LINE_LENGTH, 2U},
   {IMX219_REG_X_ODD_INC_A,      0x0001U, 1U},
   {IMX219_REG_Y_ODD_INC_A,      0x0001U, 1U},
-  {IMX219_REG_BINNING_MODE_H,   0x0003U, 1U},
-  {IMX219_REG_BINNING_MODE_V,   0x0003U, 1U},
-  {IMX219_REG_DIGITAL_GAIN,     IMX219_640X480_DEFAULT_DIGITAL_GAIN, 2U},
-  {IMX219_REG_ANALOG_GAIN,      IMX219_640X480_DEFAULT_ANALOG_GAIN,  1U},
-  {IMX219_REG_INTEGRATION_TIME, IMX219_640X480_DEFAULT_EXPOSURE_LINES, 2U},
+  {IMX219_REG_DIGITAL_GAIN,     IMX219_DEFAULT_DIGITAL_GAIN, 2U},
+  {IMX219_REG_ANALOG_GAIN,      IMX219_DEFAULT_ANALOG_GAIN,  1U},
+  {IMX219_REG_INTEGRATION_TIME, IMX219_DEFAULT_EXPOSURE_LINES, 2U},
 };
 
 static const AppCameraIMX219Reg_t g_imx219_raw10_regs[] =
@@ -149,7 +152,8 @@ static const AppCameraIMX219Reg_t g_imx219_fps15_regs[] =
   {IMX219_REG_OPPXCK_DIV,      10U,     1U},
   {IMX219_REG_OPSYCK_DIV,      1U,      1U},
   {IMX219_REG_PLL_VT_MPY,      57U,     2U},
-  {IMX219_REG_PLL_OP_MPY,      114U,    2U},
+  /* About 456 Mbit/s per lane with the two-lane output enabled. */
+  {IMX219_REG_PLL_OP_MPY,      57U,     2U},
 };
 
 static int32_t IMX219_WriteReg(uint16_t reg, uint16_t value, uint8_t width)
@@ -267,7 +271,8 @@ static int32_t IMX219_WriteCrop(uint16_t width, uint16_t height)
   uint16_t x_end = (uint16_t)(((IMX219_FULL_WIDTH + width) / 2U) - 1U);
   uint16_t y_start = (uint16_t)((IMX219_FULL_HEIGHT - height) / 2U);
   uint16_t y_end = (uint16_t)(((IMX219_FULL_HEIGHT + height) / 2U) - 1U);
-  uint16_t frame_length = (uint16_t)(height + 20U);
+  uint16_t frame_length = IMX219_15FPS_FRAME_LENGTH;
+  uint16_t binning_mode = 0U;
 
   if ((width == 640U) && (height == 480U))
   {
@@ -275,7 +280,7 @@ static int32_t IMX219_WriteCrop(uint16_t width, uint16_t height)
     x_end = 2279U;
     y_start = 752U;
     y_end = 1711U;
-    frame_length = IMX219_640X480_FRAME_LENGTH_15FPS;
+    binning_mode = 3U;
   }
 
   const AppCameraIMX219Reg_t crop_regs[] =
@@ -286,6 +291,8 @@ static int32_t IMX219_WriteCrop(uint16_t width, uint16_t height)
     {IMX219_REG_Y_ADD_END_A,     y_end,        2U},
     {IMX219_REG_X_OUTPUT_SIZE,   width,        2U},
     {IMX219_REG_Y_OUTPUT_SIZE,   height,       2U},
+    {IMX219_REG_BINNING_MODE_H,  binning_mode, 1U},
+    {IMX219_REG_BINNING_MODE_V,  binning_mode, 1U},
     {IMX219_REG_FRM_LENGTH_A,    frame_length, 2U},
     {IMX219_REG_TP_WINDOW_WIDTH, width,        2U},
     {IMX219_REG_TP_WINDOW_HEIGHT,height,       2U},
@@ -331,6 +338,9 @@ static int32_t IMX219_ReadbackSmokeConfig(void)
 
   IMX219_RecordReadbackKeep(IMX219_REG_CSI_LANE_MODE, 1U,
                             &g_app_camera_imx219_readback_lane_mode,
+                            &critical_status);
+  IMX219_RecordReadbackKeep(IMX219_REG_DPHY_CTRL, 1U,
+                            &g_app_camera_imx219_readback_dphy_ctrl,
                             &critical_status);
   IMX219_RecordReadbackKeep(IMX219_REG_CSI_DATA_FORMAT_A0, 1U,
                             &g_app_camera_imx219_readback_data_format0,
@@ -392,6 +402,15 @@ static int32_t IMX219_ReadbackSmokeConfig(void)
   IMX219_RecordReadbackKeep(IMX219_REG_PLL_OP_MPY, 2U,
                             &g_app_camera_imx219_readback_pll_op_mpy,
                             &diagnostic_status);
+  IMX219_RecordReadbackKeep(IMX219_REG_PREPLLCK_OP_DIV, 1U,
+                            &g_app_camera_imx219_readback_prepll_op_div,
+                            &diagnostic_status);
+  IMX219_RecordReadbackKeep(IMX219_REG_OPPXCK_DIV, 1U,
+                            &g_app_camera_imx219_readback_oppxck_div,
+                            &diagnostic_status);
+  IMX219_RecordReadbackKeep(IMX219_REG_OPSYCK_DIV, 1U,
+                            &g_app_camera_imx219_readback_opsyck_div,
+                            &diagnostic_status);
 
   g_app_camera_imx219_readback_status =
       (uint32_t)((critical_status != APP_CAMERA_IMX219_OK) ?
@@ -447,10 +466,14 @@ int32_t AppCameraIMX219_Init(const AppCameraIMX219Config_t *config, uint16_t *ch
 
   g_app_camera_imx219_readback_status = APP_CAMERA_IMX219_OK;
   g_app_camera_imx219_readback_lane_mode = 0xffffffffU;
+  g_app_camera_imx219_readback_dphy_ctrl = 0xffffffffU;
   g_app_camera_imx219_readback_data_format0 = 0xffffffffU;
   g_app_camera_imx219_readback_data_format1 = 0xffffffffU;
   g_app_camera_imx219_readback_test_pattern = 0xffffffffU;
   g_app_camera_imx219_readback_stream = 0xffffffffU;
+  g_app_camera_imx219_readback_prepll_op_div = 0xffffffffU;
+  g_app_camera_imx219_readback_oppxck_div = 0xffffffffU;
+  g_app_camera_imx219_readback_opsyck_div = 0xffffffffU;
 
   IMX219_PowerCycle(IMX219_POWER_OFF_DELAY_MS, IMX219_POWER_ON_DELAY_MS);
   IMX219_RecordI2CProbe();

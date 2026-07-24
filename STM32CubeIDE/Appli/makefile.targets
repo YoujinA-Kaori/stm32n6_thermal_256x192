@@ -3,4 +3,4 @@
 ################################################################################
 
 LIBS += ../ThirdParty/libirtemp/libirtemp.lib
-LIBS += ../../../Middlewares/ST/AI/Lib/NetworkRuntime1020_CM55_GCC.a
+LIBS += ../../../yolo/npu/st_runtime_v1000/Lib/libNetworkRuntime1000_CM55_GCC.a

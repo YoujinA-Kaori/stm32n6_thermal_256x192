@@ -733,8 +733,10 @@ HAL_StatusTypeDef HAL_DCMIPP_CSI_SetConfig(const DCMIPP_HandleTypeDef *hdcmipp,
 
   /* set reg @0xe3 & reg @0xe2 value DLL target oscilation freq */
   /* Based on the table page 77, osc_freq_target */
-  DCMIPP_CSI_WritePHYReg(csi_instance, 0x00, 0xe3, SNPS_Freqs[pCSI_Config->PHYBitrate].osc_freq_target >> 8);
-  DCMIPP_CSI_WritePHYReg(csi_instance, 0x00, 0xe3, SNPS_Freqs[pCSI_Config->PHYBitrate].osc_freq_target & 0xFFU);
+  DCMIPP_CSI_WritePHYReg(csi_instance, 0x00, 0xe2,
+                         SNPS_Freqs[pCSI_Config->PHYBitrate].osc_freq_target & 0xFFU);
+  DCMIPP_CSI_WritePHYReg(csi_instance, 0x00, 0xe3,
+                         (SNPS_Freqs[pCSI_Config->PHYBitrate].osc_freq_target >> 8) & 0x0FU);
 
   /* set basedir_0 to RX DLD 0 RX, 1 TX. Synopsys 1 RX 0 TX  + freq range */
   WRITE_REG(csi_instance-> PFCR, (0x28U << CSI_PFCR_CCFR_Pos) |
@@ -743,10 +745,12 @@ HAL_StatusTypeDef HAL_DCMIPP_CSI_SetConfig(const DCMIPP_HandleTypeDef *hdcmipp,
   /* Enable the D-PHY_RX lane(s) etc */
   if (pCSI_Config->NumberOfLanes == DCMIPP_CSI_ONE_DATA_LANE)
   {
+    WRITE_REG(csi_instance->PCR, CSI_PCR_DL0EN | CSI_PCR_CLEN);
     WRITE_REG(csi_instance->PCR, CSI_PCR_DL0EN | CSI_PCR_CLEN | CSI_PCR_PWRDOWN);
   }
   else
   {
+    WRITE_REG(csi_instance->PCR, CSI_PCR_DL0EN | CSI_PCR_DL1EN | CSI_PCR_CLEN);
     WRITE_REG(csi_instance->PCR, CSI_PCR_DL0EN | CSI_PCR_DL1EN | CSI_PCR_CLEN | CSI_PCR_PWRDOWN);
   }
 
@@ -3029,7 +3033,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESOTDL0) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTDL0);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTDL0);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESOTDL0);
@@ -3055,7 +3059,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESOTSYNCDL0) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTSYNCDL0);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTSYNCDL0);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESOTSYNCDL0);
@@ -3081,7 +3085,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_EESCDL0) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_EESCDL0);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_EESCDL0);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_EESCDL0);
@@ -3104,7 +3108,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESYNCESCDL0) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESYNCESCDL0);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESYNCESCDL0);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESYNCESCDL0);
@@ -3127,7 +3131,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ECTRLDL0) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ECTRLDL0);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ECTRLDL0);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ECTRLDL0);
@@ -3151,7 +3155,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESOTDL1) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTDL1);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTDL1);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESOTDL1);
@@ -3177,7 +3181,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESOTSYNCDL1) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTSYNCDL1);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESOTSYNCDL1);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESOTSYNCDL1);
@@ -3203,7 +3207,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_EESCDL1) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_EESCDL1);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_EESCDL1);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_EESCDL1);
@@ -3226,7 +3230,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ESYNCESCDL1) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESYNCESCDL1);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ESYNCESCDL1);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_FLAG_ESYNCESCDL1);
@@ -3249,7 +3253,7 @@ void HAL_DCMIPP_CSI_IRQHandler(DCMIPP_HandleTypeDef *hdcmipp)
     if ((ier1_flags & DCMIPP_CSI_IT_ECTRLDL1) != 0U)
     {
       /* Disable IT */
-      __HAL_DCMIPP_CSI_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ECTRLDL1);
+      __HAL_DCMIPP_CSI_DPHY_DISABLE_IT(csi_instance, DCMIPP_CSI_IT_ECTRLDL1);
 
       /* Clear Flag */
       __HAL_DCMIPP_CSI_CLEAR_DPHY_FLAG(csi_instance, DCMIPP_CSI_IT_ECTRLDL1);
@@ -8600,4 +8604,3 @@ static HAL_StatusTypeDef DCMIPP_CSI_VCStop(const DCMIPP_HandleTypeDef *hdcmipp, 
   */
 #endif /* DCMIPP */
 #endif /* HAL_DCMIPP_MODULE_ENABLED */
-

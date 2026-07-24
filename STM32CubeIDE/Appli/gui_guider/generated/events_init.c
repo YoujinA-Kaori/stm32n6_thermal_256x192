@@ -444,7 +444,6 @@ static void thermal_gui_pseudo_event_cb(lv_event_t *e)
             if (tiny1c_vdcmd_set_pseudo_color(PREVIEW_PATH0, g_pseudo_map[mode_index_value].mode) == IR_SUCCESS)
             {
                 g_current_pseudo_index = (uint8_t)mode_index_value;
-                app_thermal_ai_set_preview_pseudo_mode((uint8_t)g_pseudo_map[mode_index_value].mode);
                 thermal_gui_refresh_pseudo_ui(&guider_ui, g_current_pseudo_index);
             }
         }
@@ -608,7 +607,12 @@ static void thermal_gui_ai_detect_event_cb(lv_event_t *e)
     if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED)
     {
         g_current_ai_detect_enable = (lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED) != 0U) ? 1U : 0U;
-        app_thermal_ai_set_enabled(g_current_ai_detect_enable);
+        if ((g_current_ai_detect_enable != 0U) &&
+            (app_camera_view_get_mode() == APP_CAMERA_VIEW_THERMAL))
+        {
+            thermal_gui_camera_select_mode(APP_CAMERA_VIEW_VISIBLE);
+        }
+        app_yolov8n_set_enabled(g_current_ai_detect_enable);
         thermal_gui_apply_preview_overlay_state(&guider_ui);
         thermal_gui_refresh_device_info(&guider_ui);
     }
@@ -775,7 +779,6 @@ static void WidgetsDemo_event_handler(lv_event_t *e)
                     break;
                 }
             }
-            app_thermal_ai_set_preview_pseudo_mode(pseudo_mode);
         }
 
         lv_obj_clear_flag(ui->WidgetsDemo, LV_OBJ_FLAG_SCROLLABLE);
@@ -785,7 +788,7 @@ static void WidgetsDemo_event_handler(lv_event_t *e)
         thermal_gui_refresh_gain_ui(ui);
         thermal_gui_refresh_unit_ui(ui);
         thermal_gui_refresh_ffc_ui(ui);
-        g_current_ai_detect_enable = app_thermal_ai_is_enabled();
+    g_current_ai_detect_enable = app_yolov8n_is_enabled();
         thermal_gui_apply_preview_overlay_state(ui);
         lv_slider_set_value(ui->WidgetsDemo_slider_contrast, g_current_contrast_slider, LV_ANIM_OFF);
         tiny1c_thermal_app_set_preview_contrast(g_current_contrast_slider);

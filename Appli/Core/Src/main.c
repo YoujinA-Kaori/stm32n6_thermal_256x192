@@ -24,7 +24,6 @@
 #include "dcmipp.h"
 #include "dma2d.h"
 #include "gpdma.h"
-#include "hpdma.h"
 #include "i2c.h"
 #include "ltdc.h"
 #include "sdmmc.h"
@@ -69,8 +68,8 @@
 /* USER CODE BEGIN PM */
 
 /* USER CODE END PM */
-extern DMA_HandleTypeDef handle_HPDMA1_Channel15 ;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel0 ;
+extern DMA_HandleTypeDef handle_GPDMA1_Channel15 ;
 
 /* Private variables ---------------------------------------------------------*/
 
@@ -141,13 +140,11 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_HPDMA1_Init();
   MX_GPDMA1_Init();
   MX_DMA2D_Init();
   MX_LTDC_Init();
   MX_I2C4_Init();
   MX_DCMI_Init();
-  MX_DCMIPP_Init();
   MX_USART1_UART_Init();
   MX_SDMMC2_SD_Init();
   SystemIsolation_Config();
@@ -222,13 +219,15 @@ void PeriphCommonClock_Config(void)
 
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_SDMMC2, &RIMC_master);
 
-  /* Thermal AI weights live in XSPI2 octoFlash and are fetched by the NPU
+  /* YOLOv8n weights live in XSPI2 octoFlash and are fetched by the NPU
      during epoch execution, so the NPU master needs the same secure/privileged
      access model as the rest of the video/display pipeline. */
   HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_NPU, &RIMC_master);
 
   /*RISUP configuration*/
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_I2C4 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_USART1 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_TIM7 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_SDMMC2 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_CSI , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DCMI , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
@@ -236,14 +235,15 @@ void PeriphCommonClock_Config(void)
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DMA2D , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_LTDCL1 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_NPU , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_XSPI1 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_XSPI2 , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
   HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_XSPIM , RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
 
   /* RIF-Aware IPs Config */
 
-  /* set up HPDMA configuration */
-  /* set HPDMA1 channel 15 used by HPDMA1 */
-  if (HAL_DMA_ConfigChannelAttributes(&handle_HPDMA1_Channel15,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_NSEC|DMA_CHANNEL_DEST_NSEC)!= HAL_OK )
+  /* set up GPDMA configuration */
+  /* set GPDMA1 channel 15 used by DCMI */
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel15,DMA_CHANNEL_SEC|DMA_CHANNEL_PRIV|DMA_CHANNEL_SRC_SEC|DMA_CHANNEL_DEST_SEC)!= HAL_OK )
   {
     Error_Handler();
   }
@@ -322,6 +322,27 @@ void PeriphCommonClock_Config(void)
 
 /* USER CODE BEGIN RIF_Init 1 */
 
+  /*
+   * Preserve the camera security contract across CubeMX regeneration.  The
+   * current N6 multi-context generator does not reproduce every RISUP/DMA
+   * attribute from this project's .ioc into the active Core source tree.
+   */
+  HAL_RIF_RIMC_ConfigMasterAttributes(RIF_MASTER_INDEX_DCMIPP, &RIMC_master);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_CSI,
+                                        RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DCMI,
+                                        RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_DCMIPP,
+                                        RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  HAL_RIF_RISC_SetSlaveSecureAttributes(RIF_RISC_PERIPH_INDEX_XSPI1,
+                                        RIF_ATTRIBUTE_SEC | RIF_ATTRIBUTE_PRIV);
+  if (HAL_DMA_ConfigChannelAttributes(&handle_GPDMA1_Channel15,
+                                      DMA_CHANNEL_SEC | DMA_CHANNEL_PRIV |
+                                      DMA_CHANNEL_SRC_SEC | DMA_CHANNEL_DEST_SEC) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
 /* USER CODE END RIF_Init 1 */
 /* USER CODE BEGIN RIF_Init 2 */
 
@@ -388,11 +409,7 @@ static void iac_config(void)
 static void npu_cache_config(void)
 {
   npu_cache_init();
-#if (CFG_THERMAL_AI_DIAG_DISABLE_NPU_CACHE != 0U)
-  npu_cache_disable();
-#else
   npu_cache_enable();
-#endif
 }
 
 static void low_power_clock_config(void)
@@ -418,11 +435,45 @@ void HAL_DCMI_FrameEventCallback(DCMI_HandleTypeDef *dcmi_handle)
   tiny1c_thermal_app_on_frame_event(dcmi_handle);
 }
 
+void HAL_DCMI_VsyncEventCallback(DCMI_HandleTypeDef *dcmi_handle)
+{
+  tiny1c_thermal_app_on_vsync_event(dcmi_handle);
+}
+
+void HAL_DCMI_ErrorCallback(DCMI_HandleTypeDef *dcmi_handle)
+{
+  tiny1c_thermal_app_on_error(dcmi_handle);
+}
+
 void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *dcmipp_handle, uint32_t pipe)
 {
   if ((dcmipp_handle != NULL) && (dcmipp_handle->Instance == DCMIPP) && (pipe == DCMIPP_PIPE1))
   {
     app_imx219_on_frame_event();
+  }
+}
+
+void HAL_DCMIPP_PIPE_ErrorCallback(DCMIPP_HandleTypeDef *dcmipp_handle, uint32_t pipe)
+{
+  if ((dcmipp_handle != NULL) && (dcmipp_handle->Instance == DCMIPP) && (pipe == DCMIPP_PIPE1))
+  {
+    app_imx219_on_dcmipp_error(dcmipp_handle->ErrorCode);
+  }
+}
+
+void HAL_DCMIPP_ErrorCallback(DCMIPP_HandleTypeDef *dcmipp_handle)
+{
+  if ((dcmipp_handle != NULL) && (dcmipp_handle->Instance == DCMIPP))
+  {
+    app_imx219_on_dcmipp_error(dcmipp_handle->ErrorCode);
+  }
+}
+
+void HAL_DCMIPP_CSI_LineErrorCallback(DCMIPP_HandleTypeDef *dcmipp_handle, uint32_t data_lane)
+{
+  if ((dcmipp_handle != NULL) && (dcmipp_handle->Instance == DCMIPP))
+  {
+    app_imx219_on_csi_line_error(data_lane, dcmipp_handle->ErrorCode);
   }
 }
 

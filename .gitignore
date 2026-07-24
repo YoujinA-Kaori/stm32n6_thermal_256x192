@@ -55,6 +55,17 @@ thermal_ai/artifacts/reports/*
 !thermal_ai/artifacts/reports/.gitkeep
 thermal_ai/artifacts/cubeai*/
 
+# YOLO local datasets, training runs, Python environments and generated workspaces
+yolo/PCB-dataset*/
+yolo/pc_runs/
+yolo/yolov8训练结果/
+yolo/pc_pipeline/.pip-cache/
+yolo/pc_pipeline/.tmp/
+yolo/npu/analysis_output/
+yolo/npu/analysis_workspace/
+yolo/npu/generate_workspace/
+yolo/npu/generated/*.raw
+
 # Android local toolchain and build outputs
 thermal_android_app/.android-sdk/
 thermal_android_app/.gradle/

@@ -32,6 +32,7 @@
 /* Exported types ------------------------------------------------------------*/
 /* Exported constants --------------------------------------------------------*/
 HAL_StatusTypeDef MX_CameraQueue_Config(void);
+HAL_StatusTypeDef MX_CameraQueue_SetFrameBuffer(uint32_t frame_buffer, uint32_t node_bytes);
 extern DMA_QListTypeDef CameraQueue;
 
 #ifdef __cplusplus

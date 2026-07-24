@@ -63,6 +63,7 @@
 									<listOptionValue builtIn="false" value="STM32N647xx"/>
 									<listOptionValue builtIn="false" value="TX_INCLUDE_USER_DEFINE_FILE"/>
 									<listOptionValue builtIn="false" value="TX_SINGLE_MODE_SECURE=1"/>
+									<listOptionValue builtIn="false" value="TX_HAS_PARALLEL_NETWORKS=0"/>
 									<listOptionValue builtIn="false" value="FX_INCLUDE_USER_DEFINE_FILE"/>
 									<listOptionValue builtIn="false" value="LL_ATON_DUMP_DEBUG_API"/>
 									<listOptionValue builtIn="false" value="LL_ATON_PLATFORM=LL_ATON_PLAT_STM32N6"/>
@@ -97,10 +98,9 @@
 									<listOptionValue builtIn="false" value="../../../Appli/FileX/Target"/>
 									<listOptionValue builtIn="false" value="../../../Middlewares/ST/filex/common/inc"/>
 									<listOptionValue builtIn="false" value="../../../Middlewares/ST/filex/ports/generic/inc"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Npu/Devices/STM32N6XX"/>
-									<listOptionValue builtIn="false" value="../../../ExtMemLoader/X-CUBE-AI/App"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Inc"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Npu/ll_aton"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Npu/Devices/STM32N6XX"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Inc"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Npu/ll_aton"/>
 								</option>
 								<inputType id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c.1215178835" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c"/>
 							</tool>
@@ -127,15 +127,14 @@
 							<tool id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.objcopy.symbolsrec.497761736" name="MCU Output Converter Motorola S-rec with symbols" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.objcopy.symbolsrec"/>
 						</toolChain>
 					</folderInfo>
-					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="AI_App"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Application"/>
+<sourceEntries>
+<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="YOLO_AI_App"/>
+<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Application"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="BSP"/>
 						<entry excluding="BSP/EEPROM|BSP/HyperRAM|BSP/KEY|BSP/LED|BSP/RGBLCD|BSP/SYS|BSP/TOUCH" flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Drivers"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FileX_Common_Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FileX_SD_Driver_Src"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Middlewares/AI/Npu/Devices/STM32N6XX"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Middlewares/AI/Npu/ll_aton"/>
+<entry excluding="Npu/ll_aton/ll_aton_cipher.c|Npu/ll_aton/ll_aton_dbgtrc.c|Npu/ll_aton/ll_aton_n64.c|Npu/ll_aton/ll_aton_osal_freertos.c|Npu/ll_aton/ll_aton_osal_linux_bw.c|Npu/ll_aton/ll_aton_osal_linux_uio.c|Npu/ll_aton/ll_aton_profiler.c|Npu/ll_aton/ll_aton_stai_internal.c" flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="YOLO_Runtime"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ThreadX_Common_Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ThreadX_Port_Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="gui_guider"/>
@@ -206,6 +205,7 @@
 									<listOptionValue builtIn="false" value="STM32N647xx"/>
 									<listOptionValue builtIn="false" value="TX_INCLUDE_USER_DEFINE_FILE"/>
 									<listOptionValue builtIn="false" value="TX_SINGLE_MODE_SECURE=1"/>
+									<listOptionValue builtIn="false" value="TX_HAS_PARALLEL_NETWORKS=0"/>
 									<listOptionValue builtIn="false" value="FX_INCLUDE_USER_DEFINE_FILE"/>
 									<listOptionValue builtIn="false" value="LL_ATON_DUMP_DEBUG_API"/>
 									<listOptionValue builtIn="false" value="LL_ATON_PLATFORM=LL_ATON_PLAT_STM32N6"/>
@@ -240,10 +240,9 @@
 									<listOptionValue builtIn="false" value="../../../Appli/FileX/Target"/>
 									<listOptionValue builtIn="false" value="../../../Middlewares/ST/filex/common/inc"/>
 									<listOptionValue builtIn="false" value="../../../Middlewares/ST/filex/ports/generic/inc"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Npu/Devices/STM32N6XX"/>
-									<listOptionValue builtIn="false" value="../../../ExtMemLoader/X-CUBE-AI/App"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Inc"/>
-									<listOptionValue builtIn="false" value="../../../Middlewares/ST/AI/Npu/ll_aton"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Npu/Devices/STM32N6XX"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Inc"/>
+									<listOptionValue builtIn="false" value="../../../yolo/npu/st_runtime_v1000/Npu/ll_aton"/>
 								</option>
 								<inputType id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c.858849978" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.c.compiler.input.c"/>
 							</tool>
@@ -269,14 +268,13 @@
 							<tool id="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.objcopy.symbolsrec.741905682" name="MCU Output Converter Motorola S-rec with symbols" superClass="com.st.stm32cube.ide.mcu.gnu.managedbuild.tool.objcopy.symbolsrec"/>
 						</toolChain>
 					</folderInfo>
-					<sourceEntries>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="AI_App"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Application"/>
+<sourceEntries>
+<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="YOLO_AI_App"/>
+<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Application"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="FileX_Common_Src"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="BSP"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="FileX_SD_Driver_Src"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Middlewares/AI/Npu/Devices/STM32N6XX"/>
-						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="Middlewares/AI/Npu/ll_aton"/>
+<entry excluding="Npu/ll_aton/ll_aton_cipher.c|Npu/ll_aton/ll_aton_dbgtrc.c|Npu/ll_aton/ll_aton_n64.c|Npu/ll_aton/ll_aton_osal_freertos.c|Npu/ll_aton/ll_aton_osal_linux_bw.c|Npu/ll_aton/ll_aton_osal_linux_uio.c|Npu/ll_aton/ll_aton_profiler.c|Npu/ll_aton/ll_aton_stai_internal.c" flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="YOLO_Runtime"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="lvgl/src"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="lvgl/porting"/>
 						<entry flags="VALUE_WORKSPACE_PATH" kind="sourcePath" name="gui_guider"/>
