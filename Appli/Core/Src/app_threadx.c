@@ -89,9 +89,10 @@ typedef struct __attribute__((packed))
 #define CFG_UART_STREAM_PAYLOAD_BYTES         (CFG_UART_STREAM_FRAME_WIDTH * CFG_UART_STREAM_FRAME_HEIGHT * sizeof(uint16_t))
 #define CFG_UART_STREAM_SYNC_WORD             0x55AAU
 #define CFG_UART_STREAM_PACKET_TYPE_TEMP14    0x0001U
-#define CFG_UART_ENABLE                       0U
-#define CFG_UART_STREAM_PERIOD_MS             200U
+#define CFG_UART_ENABLE                       1U
+#define CFG_UART_STREAM_PERIOD_MS             67U
 #define CFG_UART_STREAM_PERIOD_TICKS          (((CFG_UART_STREAM_PERIOD_MS * TX_TIMER_TICKS_PER_SECOND) + 999U) / 1000U)
+#define CFG_UART_AI_DRAIN_TIMEOUT_MS           60U
 #define CFG_UART_COMMAND_THREAD_STACK_SIZE    4096U
 #define CFG_UART_COMMAND_THREAD_PRIORITY      16U
 #define CFG_UART_FILE_WEB_TIMEOUT_MS          4000U
@@ -122,8 +123,13 @@ typedef struct __attribute__((packed))
 #define CFG_CAMERA_ALIGNMENT_OFFSET_MAX_X     256
 #define CFG_CAMERA_ALIGNMENT_OFFSET_MIN_Y     (-192)
 #define CFG_CAMERA_ALIGNMENT_OFFSET_MAX_Y     192
-#define CFG_CAMERA_ALIGNMENT_DEFAULT_SCALE    1000U
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_X 29
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_Y (-7)
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_SCALE    640U
 #define CFG_CAMERA_ALIGNMENT_DEFAULT_ALPHA    128U
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_ROTATION 3U
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_HORIZONTAL 0U
+#define CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_VERTICAL   0U
 #define CFG_GUI_OVERLAY_UPDATE_PERIOD_MS      125U
 #define CFG_EXTREMA_UPDATE_THREAD_STACK_SIZE  2048U
 #define CFG_EXTREMA_UPDATE_THREAD_PRIORITY    18U
@@ -148,8 +154,20 @@ typedef struct __attribute__((packed))
 #define CFG_FUSION_THREAD_STACK_SIZE           3072U
 #define CFG_FUSION_THREAD_PRIORITY             14U
 #define CFG_YOLOV8N_THREAD_STACK_SIZE           4096U
-#define CFG_YOLOV8N_THREAD_PRIORITY             17U
-#define CFG_YOLOV8N_MIN_INTERVAL_MS             250U
+/*
+ * LL_ATON async execution wakes this thread between hundreds of NPU epochs.
+ * Keep it above thermal/fusion workers so the next epoch is submitted without
+ * scheduler-sized gaps.  Priority 9 places inference just above the GUI
+ * thread (priority 10); hardware epochs still block on the ATON semaphore,
+ * so the GUI can run while Neural-ART is executing.
+ */
+#define CFG_YOLOV8N_THREAD_PRIORITY             9U
+/*
+ * Minimum inference start-to-start interval.  The camera runs at 15 fps, so
+ * 50 ms removes the old post-inference 250 ms dead time without allowing a
+ * failed/fast inference path to spin continuously.
+ */
+#define CFG_YOLOV8N_MIN_INTERVAL_MS             50U
 #define CFG_FUSION_NATIVE_WIDTH                CFG_THERMAL_SENSOR_WIDTH
 #define CFG_FUSION_NATIVE_HEIGHT               CFG_THERMAL_SENSOR_HEIGHT
 #define CFG_FUSION_NATIVE_PIXELS               (CFG_FUSION_NATIVE_WIDTH * CFG_FUSION_NATIVE_HEIGHT)
@@ -176,6 +194,7 @@ static TX_THREAD g_imx219_thread;
 static TX_THREAD g_fusion_thread;
 static TX_THREAD g_yolov8n_thread;
 static TX_MUTEX g_yolov8n_mutex;
+static TX_MUTEX g_uart_ai_schedule_mutex;
 static ULONG g_thermal_thread_stack[CFG_THERMAL_THREAD_STACK_SIZE / sizeof(ULONG)];
 static ULONG g_gui_thread_stack[CFG_GUI_THREAD_STACK_SIZE / sizeof(ULONG)];
 static ULONG g_uart_stream_thread_stack[CFG_UART_STREAM_THREAD_STACK_SIZE / sizeof(ULONG)];
@@ -211,13 +230,13 @@ static volatile int32_t g_imx219_recovery_reason = APP_CAMERA_IMX219_ERROR_DCMIP
 static volatile app_camera_view_mode_t g_camera_view_mode = APP_CAMERA_VIEW_THERMAL;
 static volatile app_camera_alignment_t g_camera_alignment =
 {
-  .offset_x = 0,
-  .offset_y = 0,
+  .offset_x = CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_X,
+  .offset_y = CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_Y,
   .scale_permille = CFG_CAMERA_ALIGNMENT_DEFAULT_SCALE,
   .visible_alpha = CFG_CAMERA_ALIGNMENT_DEFAULT_ALPHA,
-  .rotation_quadrants = 0U,
-  .flip_horizontal = 0U,
-  .flip_vertical = 0U,
+  .rotation_quadrants = CFG_CAMERA_ALIGNMENT_DEFAULT_ROTATION,
+  .flip_horizontal = CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_HORIZONTAL,
+  .flip_vertical = CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_VERTICAL,
 };
 static volatile uint32_t g_camera_render_generation = 1U;
 static uint16_t g_fusion_rgb565_frame_a[CFG_FUSION_NATIVE_PIXELS]
@@ -231,6 +250,9 @@ static volatile uint32_t g_fusion_frame_counter = 0U;
 static yolov8n_result_t g_yolov8n_result;
 static volatile int32_t g_yolov8n_status = YOLOV8N_STATUS_INVALID_NETWORK_IO;
 static volatile uint8_t g_yolov8n_model_ready = 0U;
+static uint16_t g_yolov8n_npu_clock_mhz = 0U;
+static uint16_t g_yolov8n_npuram_clock_mhz = 0U;
+static volatile uint8_t g_yolov8n_inference_active = 0U;
 static volatile float g_libirtemp_probe_sink_c = 0.0f;
 static volatile uint8_t g_uart_stream_tx_busy = 0U;
 static volatile uint32_t g_uart_stream_start_count = 0U;
@@ -390,6 +412,12 @@ UINT App_ThreadX_Init(VOID *memory_ptr)
 
 
   ret = tx_mutex_create(&g_yolov8n_mutex, "yolov8n_mutex", TX_NO_INHERIT);
+  if (ret != TX_SUCCESS)
+  {
+    return ret;
+  }
+
+  ret = tx_mutex_create(&g_uart_ai_schedule_mutex, "uart_ai_schedule_mutex", TX_INHERIT);
   if (ret != TX_SUCCESS)
   {
     return ret;
@@ -1690,18 +1718,18 @@ void app_camera_alignment_toggle_flip_vertical(void)
 }
 
 /**
-  * @brief  Restore neutral alignment, orientation and 50 percent hotspot alpha.
+  * @brief  Restore the configured default alignment and 50 percent hotspot alpha.
   * @retval None
   */
 void app_camera_alignment_reset(void)
 {
-  g_camera_alignment.offset_x = 0;
-  g_camera_alignment.offset_y = 0;
+  g_camera_alignment.offset_x = CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_X;
+  g_camera_alignment.offset_y = CFG_CAMERA_ALIGNMENT_DEFAULT_OFFSET_Y;
   g_camera_alignment.scale_permille = CFG_CAMERA_ALIGNMENT_DEFAULT_SCALE;
   g_camera_alignment.visible_alpha = CFG_CAMERA_ALIGNMENT_DEFAULT_ALPHA;
-  g_camera_alignment.rotation_quadrants = 0U;
-  g_camera_alignment.flip_horizontal = 0U;
-  g_camera_alignment.flip_vertical = 0U;
+  g_camera_alignment.rotation_quadrants = CFG_CAMERA_ALIGNMENT_DEFAULT_ROTATION;
+  g_camera_alignment.flip_horizontal = CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_HORIZONTAL;
+  g_camera_alignment.flip_vertical = CFG_CAMERA_ALIGNMENT_DEFAULT_FLIP_VERTICAL;
   g_camera_render_generation++;
   __DMB();
 }
@@ -2448,7 +2476,7 @@ static void app_threadx_gui_draw_yolov8n_boxes_rgb565(uint16_t *frame,
   };
   uint32_t detection_index;
   uint8_t text_scale;
-  char status_text[24];
+  char status_text[32];
 
   if ((frame == NULL) || (frame_width == 0U) || (frame_height == 0U) ||
       (result_ptr == NULL) || (result_ptr->valid == 0U))
@@ -2459,8 +2487,10 @@ static void app_threadx_gui_draw_yolov8n_boxes_rgb565(uint16_t *frame,
   text_scale = (frame_width >= CFG_GUI_FULLSCREEN_WIDTH) ? 2U : 1U;
   (void)snprintf(status_text,
                  sizeof(status_text),
-                 "YOLO %lums",
-                 (unsigned long)result_ptr->inference_time_ms);
+                 "YOLO %lums N%u/R%u",
+                 (unsigned long)result_ptr->inference_time_ms,
+                 (unsigned int)g_yolov8n_npu_clock_mhz,
+                 (unsigned int)g_yolov8n_npuram_clock_mhz);
   {
     uint16_t status_width =
         (uint16_t)(((uint16_t)strlen(status_text) * 6U * text_scale) + 4U);
@@ -3180,6 +3210,10 @@ static VOID app_threadx_yolov8n_thread_entry(ULONG thread_input)
   uint32_t inference_tick_last = 0U;
 
   TX_PARAMETER_NOT_USED(thread_input);
+  g_yolov8n_npu_clock_mhz =
+      (uint16_t)(HAL_RCC_GetNPUClockFreq() / 1000000U);
+  g_yolov8n_npuram_clock_mhz =
+      (uint16_t)(HAL_RCC_GetNPURAMSClockFreq() / 1000000U);
 
   for (;;)
   {
@@ -3201,7 +3235,14 @@ static VOID app_threadx_yolov8n_thread_entry(ULONG thread_input)
         yolov8n_view_transform_t transform;
         yolov8n_result_t result;
         yolov8n_status_t status;
+        uint32_t uart_drain_start_ms;
 
+        /*
+         * Rate-limit start-to-start, not completion-to-next-start.  Recording
+         * this before cache maintenance and preprocessing avoids adding an
+         * artificial idle period after every completed inference.
+         */
+        inference_tick_last = now_ms;
         app_camera_alignment_get(&alignment);
         transform.offset_x = alignment.offset_x;
         transform.offset_y = alignment.offset_y;
@@ -3210,6 +3251,26 @@ static VOID app_threadx_yolov8n_thread_entry(ULONG thread_input)
         transform.flip_horizontal = alignment.flip_horizontal;
         transform.flip_vertical = alignment.flip_vertical;
 
+        /*
+         * A 128x96 TEMP14 packet occupies USART1 for about 41 ms at 6 Mbit/s.
+         * Do not overlap that long GPDMA AXI stream with the Neural-ART epoch
+         * window.  The UART thread may still send one packet between
+         * inferences, while AI-off operation keeps the configured 15 fps.
+         */
+        if (tx_mutex_get(&g_uart_ai_schedule_mutex, TX_WAIT_FOREVER) == TX_SUCCESS)
+        {
+          g_yolov8n_inference_active = 1U;
+          __DMB();
+          tx_mutex_put(&g_uart_ai_schedule_mutex);
+        }
+
+        uart_drain_start_ms = HAL_GetTick();
+        while ((g_uart_stream_tx_busy != 0U) &&
+               ((HAL_GetTick() - uart_drain_start_ms) < CFG_UART_AI_DRAIN_TIMEOUT_MS))
+        {
+          tx_thread_sleep(1U);
+        }
+
         app_threadx_dcache_invalidate_by_addr((void *)visible_frame, CFG_IMX219_FRAME_BYTES);
         status = yolov8n_runtime_run_rgb565(visible_frame,
                                             CFG_IMX219_FRAME_WIDTH,
@@ -3217,6 +3278,13 @@ static VOID app_threadx_yolov8n_thread_entry(ULONG thread_input)
                                             &transform,
                                             frame_counter_now,
                                             &result);
+
+        if (tx_mutex_get(&g_uart_ai_schedule_mutex, TX_WAIT_FOREVER) == TX_SUCCESS)
+        {
+          __DMB();
+          g_yolov8n_inference_active = 0U;
+          tx_mutex_put(&g_uart_ai_schedule_mutex);
+        }
 
         if (tx_mutex_get(&g_yolov8n_mutex, TX_WAIT_FOREVER) == TX_SUCCESS)
         {
@@ -3235,7 +3303,6 @@ static VOID app_threadx_yolov8n_thread_entry(ULONG thread_input)
         }
 
         frame_counter_last = frame_counter_now;
-        inference_tick_last = HAL_GetTick();
       }
     }
 
@@ -3863,6 +3930,12 @@ static VOID app_threadx_uart_stream_thread_entry(ULONG thread_input)
       continue;
     }
 
+    if (g_yolov8n_inference_active != 0U)
+    {
+      tx_thread_sleep(1U);
+      continue;
+    }
+
     if (g_uart_stream_tx_busy != 0U)
     {
       tx_thread_sleep(1U);
@@ -3891,18 +3964,28 @@ static VOID app_threadx_uart_stream_thread_entry(ULONG thread_input)
     }
 
     app_threadx_uart_stream_clean_dcache(g_uart_stream_tx_buffer, tx_bytes);
-    if (HAL_UART_Transmit_DMA(&huart1, g_uart_stream_tx_buffer, tx_bytes) == HAL_OK)
+    if (tx_mutex_get(&g_uart_ai_schedule_mutex, TX_WAIT_FOREVER) == TX_SUCCESS)
     {
-      g_uart_stream_start_count++;
-      g_uart_stream_tx_busy = 1U;
-      frame_counter_last = frame_counter_now;
-    }
-    else
-    {
-      g_uart_stream_error_count++;
+      if ((g_yolov8n_inference_active == 0U) &&
+          (g_uart_stream_tx_busy == 0U) &&
+          (app_threadx_uart_file_mode_active_internal() == 0U))
+      {
+        if (HAL_UART_Transmit_DMA(&huart1, g_uart_stream_tx_buffer, tx_bytes) == HAL_OK)
+        {
+          g_uart_stream_start_count++;
+          g_uart_stream_tx_busy = 1U;
+          frame_counter_last = frame_counter_now;
+        }
+        else
+        {
+          g_uart_stream_error_count++;
+        }
+      }
+      tx_mutex_put(&g_uart_ai_schedule_mutex);
     }
 
-    tx_thread_sleep(CFG_UART_STREAM_PERIOD_TICKS);
+    tx_thread_sleep((g_yolov8n_inference_active != 0U) ?
+                    1U : CFG_UART_STREAM_PERIOD_TICKS);
   }
 }
 

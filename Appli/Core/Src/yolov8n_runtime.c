@@ -71,10 +71,14 @@ static const char *const s_yolov8n_class_names[YOLOV8N_CLASS_COUNT] =
 static yolov8n_candidate_t s_yolov8n_candidates[YOLOV8N_CANDIDATE_LIMIT];
 static int16_t s_yolov8n_x_map[YOLOV8N_INPUT_WIDTH];
 static int16_t s_yolov8n_y_map[YOLOV8N_INPUT_HEIGHT];
+static yolov8n_view_transform_t s_yolov8n_map_transform;
+static uint16_t s_yolov8n_map_frame_width;
+static uint16_t s_yolov8n_map_frame_height;
 static int8_t *s_yolov8n_input;
 static int8_t *s_yolov8n_output;
 static float s_yolov8n_output_scale;
 static int16_t s_yolov8n_output_zero_point;
+static uint8_t s_yolov8n_maps_valid;
 static uint8_t s_yolov8n_initialized;
 
 LL_ATON_DECLARE_NAMED_NN_INSTANCE_AND_INTERFACE(yolov8n);
@@ -240,52 +244,118 @@ static void yolov8n_build_source_maps(uint16_t frame_width,
   }
 }
 
-static void yolov8n_prepare_input(const uint16_t *frame,
-                                  uint16_t frame_width,
-                                  const yolov8n_view_transform_t *transform)
+static uint8_t yolov8n_source_maps_match(uint16_t frame_width,
+                                         uint16_t frame_height,
+                                         const yolov8n_view_transform_t *transform)
+{
+  return ((s_yolov8n_maps_valid != 0U) &&
+          (s_yolov8n_map_frame_width == frame_width) &&
+          (s_yolov8n_map_frame_height == frame_height) &&
+          (s_yolov8n_map_transform.offset_x == transform->offset_x) &&
+          (s_yolov8n_map_transform.offset_y == transform->offset_y) &&
+          (s_yolov8n_map_transform.scale_permille == transform->scale_permille) &&
+          (s_yolov8n_map_transform.rotation_quadrants == transform->rotation_quadrants) &&
+          (s_yolov8n_map_transform.flip_horizontal == transform->flip_horizontal) &&
+          (s_yolov8n_map_transform.flip_vertical == transform->flip_vertical)) ? 1U : 0U;
+}
+
+static void yolov8n_ensure_source_maps(uint16_t frame_width,
+                                       uint16_t frame_height,
+                                       const yolov8n_view_transform_t *transform)
+{
+  if (yolov8n_source_maps_match(frame_width, frame_height, transform) != 0U)
+  {
+    return;
+  }
+
+  yolov8n_build_source_maps(frame_width, frame_height, transform);
+  s_yolov8n_map_transform = *transform;
+  s_yolov8n_map_frame_width = frame_width;
+  s_yolov8n_map_frame_height = frame_height;
+  s_yolov8n_maps_valid = 1U;
+}
+
+static inline void yolov8n_store_rgb565_input(uint32_t output_index, uint16_t pixel)
+{
+  uint8_t red5 = (uint8_t)((pixel >> 11U) & 0x1FU);
+  uint8_t green6 = (uint8_t)((pixel >> 5U) & 0x3FU);
+  uint8_t blue5 = (uint8_t)(pixel & 0x1FU);
+  uint8_t red8 = (uint8_t)((red5 << 3U) | (red5 >> 2U));
+  uint8_t green8 = (uint8_t)((green6 << 2U) | (green6 >> 4U));
+  uint8_t blue8 = (uint8_t)((blue5 << 3U) | (blue5 >> 2U));
+
+  /* Input scale is 1/255 with zero point -128: q = RGB8 - 128. */
+  s_yolov8n_input[output_index + 0U] = (int8_t)((int16_t)red8 - 128);
+  s_yolov8n_input[output_index + 1U] = (int8_t)((int16_t)green8 - 128);
+  s_yolov8n_input[output_index + 2U] = (int8_t)((int16_t)blue8 - 128);
+}
+
+static void __attribute__((optimize("O3")))
+yolov8n_prepare_input(const uint16_t *frame,
+                      uint16_t frame_width,
+                      const yolov8n_view_transform_t *transform)
 {
   uint32_t x;
   uint32_t y;
 
-  for (y = 0U; y < YOLOV8N_INPUT_HEIGHT; y++)
+  /*
+   * Fill letterbox/invalid samples once, then touch only the 320x240 content
+   * rows.  The previous loop spent one quarter of its iterations repeatedly
+   * writing the same padding value and tested rotation for every pixel.
+   */
+  memset(s_yolov8n_input, (uint8_t)YOLOV8N_LETTERBOX_INT8, YOLOV8N_INPUT_BYTES);
+
+  if ((transform->rotation_quadrants & 0x01U) == 0U)
   {
-    for (x = 0U; x < YOLOV8N_INPUT_WIDTH; x++)
+    for (y = YOLOV8N_LETTERBOX_PAD_TOP;
+         y < (YOLOV8N_INPUT_HEIGHT - YOLOV8N_LETTERBOX_PAD_BOTTOM);
+         y++)
     {
-      int32_t source_x;
-      int32_t source_y;
-      uint32_t output_index = ((y * YOLOV8N_INPUT_WIDTH) + x) * 3U;
+      int32_t source_y = s_yolov8n_y_map[y];
+      uint32_t output_index = (y * YOLOV8N_INPUT_WIDTH) * 3U;
 
-      if ((transform->rotation_quadrants & 0x01U) == 0U)
+      if (source_y < 0)
       {
-        source_x = s_yolov8n_x_map[x];
-        source_y = s_yolov8n_y_map[y];
-      }
-      else
-      {
-        source_x = s_yolov8n_y_map[y];
-        source_y = s_yolov8n_x_map[x];
+        continue;
       }
 
-      if ((source_x < 0) || (source_y < 0))
+      for (x = 0U; x < YOLOV8N_INPUT_WIDTH; x++, output_index += 3U)
       {
-        s_yolov8n_input[output_index + 0U] = YOLOV8N_LETTERBOX_INT8;
-        s_yolov8n_input[output_index + 1U] = YOLOV8N_LETTERBOX_INT8;
-        s_yolov8n_input[output_index + 2U] = YOLOV8N_LETTERBOX_INT8;
-      }
-      else
-      {
-        uint16_t pixel = frame[((uint32_t)source_y * frame_width) + (uint32_t)source_x];
-        uint8_t red5 = (uint8_t)((pixel >> 11U) & 0x1FU);
-        uint8_t green6 = (uint8_t)((pixel >> 5U) & 0x3FU);
-        uint8_t blue5 = (uint8_t)(pixel & 0x1FU);
-        uint8_t red8 = (uint8_t)((red5 << 3U) | (red5 >> 2U));
-        uint8_t green8 = (uint8_t)((green6 << 2U) | (green6 >> 4U));
-        uint8_t blue8 = (uint8_t)((blue5 << 3U) | (blue5 >> 2U));
+        int32_t source_x = s_yolov8n_x_map[x];
 
-        /* Input scale is 1/255 with zero point -128: q = RGB8 - 128. */
-        s_yolov8n_input[output_index + 0U] = (int8_t)((int16_t)red8 - 128);
-        s_yolov8n_input[output_index + 1U] = (int8_t)((int16_t)green8 - 128);
-        s_yolov8n_input[output_index + 2U] = (int8_t)((int16_t)blue8 - 128);
+        if (source_x >= 0)
+        {
+          uint16_t pixel =
+              frame[((uint32_t)source_y * frame_width) + (uint32_t)source_x];
+          yolov8n_store_rgb565_input(output_index, pixel);
+        }
+      }
+    }
+  }
+  else
+  {
+    for (y = YOLOV8N_LETTERBOX_PAD_TOP;
+         y < (YOLOV8N_INPUT_HEIGHT - YOLOV8N_LETTERBOX_PAD_BOTTOM);
+         y++)
+    {
+      int32_t source_x = s_yolov8n_y_map[y];
+      uint32_t output_index = (y * YOLOV8N_INPUT_WIDTH) * 3U;
+
+      if (source_x < 0)
+      {
+        continue;
+      }
+
+      for (x = 0U; x < YOLOV8N_INPUT_WIDTH; x++, output_index += 3U)
+      {
+        int32_t source_y = s_yolov8n_x_map[x];
+
+        if (source_y >= 0)
+        {
+          uint16_t pixel =
+              frame[((uint32_t)source_y * frame_width) + (uint32_t)source_x];
+          yolov8n_store_rgb565_input(output_index, pixel);
+        }
       }
     }
   }
@@ -475,7 +545,7 @@ yolov8n_status_t yolov8n_runtime_run_rgb565(const uint16_t *frame,
     }
   }
 
-  yolov8n_build_source_maps(frame_width, frame_height, transform);
+  yolov8n_ensure_source_maps(frame_width, frame_height, transform);
   yolov8n_prepare_input(frame, frame_width, transform);
   __DMB();
 

@@ -120,11 +120,21 @@ int main(void)
   SCB_EnableDCache();
 
   /* MCU Configuration--------------------------------------------------------*/
+  /*
+   * Release boots through the 991_AI_People_Detection FSBL, which leaves the
+   * CPU clock configured at 800 MHz.  SystemCoreClock is initialized by this
+   * Application image to HSI_VALUE (64 MHz), so it must be synchronized with
+   * the live RCC registers before ThreadX configures SysTick.  Otherwise the
+   * RTOS tick runs 12.5 times too fast and high-frequency GUI/camera threads
+   * can starve the CPU fallback epochs around NPU inference.
+   */
+  SystemCoreClockUpdate();
   HAL_Init();
 
   /* USER CODE BEGIN Init */
 #ifdef DEBUG
   sys_clock_config_debug();
+  SystemCoreClockUpdate();
 #endif
 
   /* USER CODE END Init */

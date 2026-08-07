@@ -18,7 +18,7 @@
 /* Native preview is expanded by the MCU before it is scaled into LVGL areas. */
 #define CFG_THERMAL_NATIVE_PREVIEW_SCALE          2U
 
-/* USART1 live preview keeps the established 128x96 / 5 fps bandwidth budget. */
+/* USART1 live preview uses 128x96 temp14 frames at about 15 fps over 6 Mbit/s. */
 #define CFG_THERMAL_UART_DOWNSAMPLE_STEP_X        2U
 #define CFG_THERMAL_UART_DOWNSAMPLE_STEP_Y        2U
 #define CFG_THERMAL_UART_FRAME_WIDTH              (CFG_THERMAL_SENSOR_WIDTH / CFG_THERMAL_UART_DOWNSAMPLE_STEP_X)
