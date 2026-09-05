@@ -58,7 +58,7 @@ DCMI/HPDMA path is unchanged.
 
 - OFF: the YOLO thread stays idle and cached boxes are cleared immediately.
 - ON from IR: the GUI changes to VIS, validates the weights at `0x71000000`,
-  then starts the 4 Hz NPU inference loop.
+  then starts inference on new visible frames. The minimum start-to-start interval is 50 ms (CFG_YOLOV8N_MIN_INTERVAL_MS), not a fixed 4 Hz loop or a guaranteed 20 fps. Actual throughput depends on camera frames, inference time and scheduling.
 - ON in VIS or MIX: the current camera mode is preserved.
 - Missing weights are reported as `YOLO NO W`; the switch cannot program
   absent weights and the weight HEX still has to be flashed once.
@@ -82,3 +82,5 @@ Program only these two non-FSBL images:
 
 The weight HEX already targets `0x71000000`. Do not mass-erase and do not
 erase or reprogram the existing FSBL.
+
+UART TEMP14 transmission yields during inference through the UART/AI scheduling mutex. Enabling AI can reduce live-stream throughput. These are source-verified settings, not fresh board measurements.
