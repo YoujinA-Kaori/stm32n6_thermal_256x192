@@ -1,5 +1,7 @@
 # Thermal AI 执行命令
 
+> 2026-09-05：下列标注/训练命令默认使用 160×120 配置，仅适用于匹配的旧数据。UART thermal_out 当前输出 128×96，不能直接运行下列命令导入训练。示例中的 thermal_out 必须是另行准备的匹配尺寸数据目录，或改为实际旧数据目录。256×192 模型资产与应用尚未闭环，见 CUBEAI_BOARD_PREP.md。python 需具有脚本依赖；不再依赖固定个人运行时路径。
+
 所有命令都建议在工程根目录执行：
 
 ```powershell
@@ -27,7 +29,7 @@ python tools\uart_temp14_parser.py --port COM6 --baud 2000000 --save-bin --save-
 ### 2.1 直接从 `thermal_out/` 导入，自动粗分组
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
 ```
 
 默认行为：
@@ -42,25 +44,25 @@ C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\p
 ### 2.2 使用固定 session
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-name session_20260620_a
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-name session_20260620_a
 ```
 
 ### 2.3 自定义自动分组前缀
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix
 ```
 
 ### 2.4 调整每组张数
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 20
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 20
 ```
 
 ### 2.5 只手动切组
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 0
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 0
 ```
 
 工具内可按 `G` 或点击 `新分组` 手动切到下一组。
@@ -68,13 +70,13 @@ C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\p
 ### 2.6 打开一个已经存在的 raw session
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a
 ```
 
 如果只是想回看或修改某一张已经标过的样本，最直接的方式是：
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a\frame_0001.bin
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a\frame_0001.bin
 ```
 
 ## 3. 划分数据集
@@ -173,7 +175,7 @@ $env:THERMAL_AI_PYTHON = "C:\path\to\tensorflow-venv\Scripts\python.exe"
 ## 14. 当前最短闭环
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
 python thermal_ai\scripts\split_dataset.py --overwrite
 python thermal_ai\scripts\check_dataset.py --split all
 powershell -ExecutionPolicy Bypass -File thermal_ai\scripts\run_with_shared_venv.ps1 train_cnn.py

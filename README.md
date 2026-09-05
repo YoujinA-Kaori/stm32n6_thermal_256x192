@@ -1,101 +1,73 @@
-# STM32N6 Tiny1C 256×192 热成像终端
+# STM32N6 Tiny1C 纯热像终端
 
-基于 STM32N647、Tiny1C 256×192 热成像模组和 Azure RTOS ThreadX 的嵌入式热像终端工程。
+本分支为 `thermal-only-before-visible`，基于 STM32N647 + Tiny1C 256×192 + ThreadX。双摄 IMX219 / YOLOv8n 与 6M 温度流位于 `main`，不能将 main 的采集接口、模型和波特率直接套用到本分支。
 
-当前稳定主链是：模组原生热像显示、256×192 温度帧处理、128×96 UART 实时温度流、LVGL 触控界面以及 FileX 本地截图/图库。
+2026-09-05 按本分支源码整理；本次只改文档，未重新构建或上板测试。
 
-## 当前功能
+## 当前功能与配置
 
-- Tiny1C `Image + Temperature` 组合输出
-- DCMIPP 接收 `256×384` 逻辑组合帧
-- 上半帧 YUV422 原生图像转 RGB565
-- 下半帧 packed Y14 解包为 `temp14`，单位为 `kelvin × 16`
-- 800×480 LVGL 工业热像仪界面和全屏预览
-- 中心温度、高低温点、伪彩、增益和 FFC 控制
-- USART1 + DMA，2 Mbps，约 5 fps，128×96 TEMP14 实时流
-- FileX + SDMMC2 截图保存和按需图库浏览
-- UART 文件模式导出板端截图到 Web 上位机
-- BQ27441 电量监测，与 Tiny1C 共用 I2C4 总线互斥
-
-## 分辨率链路
-
-```text
-Tiny1C 256×192 Image + 256×192 Temperature
-                  │
-                  ▼
-          DCMIPP 256×384×2 bytes
-             ┌────┴────┐
-             │         │
-      YUV422 image   packed Y14
-             │         │
-      512×384 RGB565  256×192 temp14
-             │         ├── 2×2平均降采样 → UART 128×96
-             │         ├── 中心/最高/最低温度
-             │         └── 后续AI输入
-             └────────────→ LVGL/LCD
-```
-
-分辨率公共定义位于 `Appli/Core/Inc/thermal_project_config.h`，Tiny1C BSP 与 UART 流共同使用该配置，避免两处尺寸常量再次漂移。
-
-## AI 当前状态
-
-AI 模型迁移暂未纳入本轮重构。
-
-- 已检入的 CubeAI 生成代码和权重仍对应 `160×120 → 20×15×8` 模型。
-- 现有训练集也是 160×120，每帧 38400 字节。
-- 固件中的 AI 推理总开关当前为关闭状态，避免把 256×192 缓冲误交给旧模型。
-- `thermal_ai/configs/dataset_config.json` 保持与现有旧模型、旧数据集一致。
-- `thermal_ai/configs/dataset_config_256x192_target.json` 保存后续原生 256×192 训练目标，但当前不作为默认配置。
-
-恢复 AI 前必须同时完成：采集原生 256×192 数据、重新标注/训练、导出 TFLite、重新生成 CubeAI `thermal.c/.h`、更新 XSPI2 权重以及上板验证。
-
-## 目录说明
-
-| 路径 | 内容 |
+| 项目 | 本分支实现 |
 |---|---|
-| `Appli/Core` | 主程序、ThreadX线程、UART、AI运行时和外设初始化 |
-| `STM32CubeIDE/Appli/BSP/Tiny1C` | Tiny1C采集、Y14解包、原生图像显示和控制命令 |
-| `STM32CubeIDE/Appli/gui_guider` | LVGL界面、事件和自定义逻辑 |
-| `Appli/FileX` | 截图保存、加载、删除和SD目录浏览 |
-| `ExtMemLoader/X-CUBE-AI/App` | 当前CubeAI生成代码，暂为160×120版本 |
-| `thermal_ai` | PC侧标注、训练、导出和验证工具 |
-| `thermal_web` | FastAPI + WebSocket串口上位机 |
-| `tools` | TEMP14串口解析和字体生成工具 |
+| 采集 | Tiny1C Image + Temperature，DCMIPP Pipe0，256×384×2 byte 组合帧 |
+| 图像 | 上半 YUYV -> RGB565，模组原生伪彩，2×展开为 512×384 预览源 |
+| 温度 | 下半 packed Y14 小端字右移 2 位，再做高/低增益 LUT 校正，256×192 temp14 |
+| GUI | 800×480 LVGL；普通图像区 432×324，全屏图像区 640×480 |
+| 温标 | 解包循环计算中心/高低温及坐标，以序列号快照发布；读取和叠加周期 125 ms |
+| UART | USART1 + DMA，2000000 baud；200 ms 发送周期，目标约 5 fps |
+| 实时 payload | 128×96、小端 uint16、24576 byte，由 256×192 校正温度帧 2×2 平均降采样 |
+| 存储 | FileX + SDMMC2 + SD NAND；按需挂载、截图、图库、UART 导出 |
+| 电量 | BQ27441，I2C4 共享互斥，1000 ms 后台更新 |
+| 热像 AI | 已有接入代码，但应用与检入模型尺寸不一致，详见下一节 |
 
-## 构建
+帧率为配置目标，不是实测保证。文件模式暂停实时流，退出且持有位全部释放后恢复。文件协议包含 FILE_ENTER / FILE_EXIT / FILE_LIST / FILE_GET_LATEST / FILE_GET，当前 Base64 原始分块为 1536 byte，PC 从 RGB565 数据重建 BMP。
 
-推荐在 STM32CubeIDE 中导入根工程 `stm32n6_thermal_256x192`，刷新 `Appli` 子工程后构建 Release。
+## AI 状态：配置尚未闭环
 
-也可以在已由 CubeIDE 生成 makefile 的环境中执行：
+| 来源 | 当前内容 |
+|---|---|
+| app_threadx.c | CFG_THERMAL_AI_ENABLE=1；输入 256×192，网格 32×24，8 通道；期望 49152 / 6144 字节 |
+| thermal.h / 检入网络 | 输入 160×120×1 INT8，输出 20×15×8 INT8；19200 / 2400 字节 |
+| dataset_config.json | 默认 160×120，原始温度帧 38400 字节 |
+| dataset_config_256x192_target.json | 256×192 迁移目标，标记 target_not_active |
+
+因此不能再描述为“固件 AI 已关闭”，也不能把接入代码存在当成当前模型已可用。运行时有输入输出长度检查，尺寸不匹配将拒绝准备推理缓冲；本次没有修改代码来绕过检查。
+
+当前训练工具只把 circuit_board_abnormal_hotspot 作为检测目标，正常板样本用于背景/误检抑制。后续需统一配置、原生数据、模型、权重及板端处理，并重新构建和实测。详见 [AI 说明](thermal_ai/README.md) 和 [板端接入](thermal_ai/docs/CUBEAI_BOARD_PREP.md)。
+
+## Web 与工具
+
+在项目根目录执行：
 
 ```powershell
-cd STM32CubeIDE\Appli\Release
-mingw32-make all -j2
-```
-
-当前已知不阻塞构建的警告包括：`libirtemp.lib` 的 `wchar_t` ABI 警告、RWX LOAD segment 警告以及部分 debug_info 警告。
-
-## Web 上位机
-
-```powershell
+python -m pip install -r thermal_web/requirements.txt
 python thermal_web/app.py
 ```
 
-浏览器访问 `http://127.0.0.1:8000`。同一串口不能同时被其他串口工具占用。
+打开 http://127.0.0.1:8000 ，选择实际串口。USB-UART 接 USART1 TX/RX/GND，需支持 2000000 baud；同一串口只能由一个程序占用。
 
-## 硬件接口摘要
+```powershell
+python tools/uart_temp14_parser.py --port COM3 --baud 2000000 --save-bin --save-pgm
+```
 
-- Tiny1C 图像：DCMIPP 8-bit 并行总线
-- Tiny1C 控制：I2C4，PE13/PE14
-- 串口：USART1，PF12/PF13
-- 本地存储：SDMMC2 + FileX
-- 显示：LTDC RGB565，LVGL逻辑分辨率800×480
-- 触摸：PD14/PD4 软件I2C
+COM3 为示例。保存的是 128×96 预览数据，不可直接输入默认 160×120 标注/训练配置，也不是原生 256×192 训练帧。
 
-## 注意事项
+- [Web 使用](thermal_web/README.md)
+- [串口工具](thermal_tools_usage.txt)
+- [温度校正与库公式边界](temperature_compensation_formula.md)
 
-- 不要把 packed Y14 原值直接当作温度；必须先右移两位解包。
-- 不要破坏 FileX 的延迟挂载策略，开机阶段主动访问SD可能影响显示启动稳定性。
-- Tiny1C VDCMD 互斥和 I2C4 总线互斥都必须保留。
-- CubeMX `.ioc` 中的LTDC生成参数与当前板级800×480显示驱动并非完全一致，重新生成代码前应先备份并检查差异。
-- `Debug/`、`Release/`、数据集、训练产物和本地采集文件均不纳入Git仓库。
+## 构建与维护
+
+CubeIDE 导入工程、Refresh Appli 并重新生成对应配置后构建。已有 makefile 时：
+
+```powershell
+cd STM32CubeIDE/Appli/Release
+mingw32-make all -j2
+```
+
+修改工程源配置，不以 Debug/Release 生成清单手改作为最终方案；旧 HEX 不代表当前源码已通过构建。
+
+保留 FileX 延迟挂载、VDCMD mutex、I2C4 bus mutex、中文子集字体与缓存维护。绝对测温误差、长时间运行和首次存储访问可靠性仍需实际测试。首次图库准备失败时可先进入板端图库后重试，这是既有操作经验。
+
+源码入口：Appli/Core/Src/app_threadx.c、Appli/Core/Inc/thermal_project_config.h、STM32CubeIDE/Appli/BSP/Tiny1C/tiny1c_thermal_app.c。
+
+[维护约束](AGENTS.md) · [历史记录](docs/history/agent-notes-before-2026-09-05.md)

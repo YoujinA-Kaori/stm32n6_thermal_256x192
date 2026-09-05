@@ -34,10 +34,10 @@ D:\PracticeProject\Stm32\stm32n6_thermal_256x192
 1. 包头固定为 20 字节
 2. sync_word = 0x55AA
 3. packet_type = 0x0001
-4. frame_width = 256
-5. frame_height = 192
+4. frame_width = 128
+5. frame_height = 96
 6. 实时预览 payload_bytes = 24576
-7. 实时预览 payload 为 128x96 的 temp14 数据，由 256x192 原始温度帧 2x2 降采样得到
+7. 实时预览 payload 为 128x96 的 temp14 数据，由 256x192 解包并经 LUT 校正的温度帧 2x2 降采样得到
 8. payload 中每个像素是 uint16，小端格式
 
 温度单位说明：
@@ -50,8 +50,8 @@ temp_c = raw / 16.0 - 273.15
 
 五、实时读取串口
 
-当前串口是 COM3，波特率是 2000000。
-当前固件默认实时预览温度流约为 5 fps，尺寸为 128x96。
+COM3 仅为示例，按实际设备选择串口，波特率是 2000000。
+当前固件默认实时预览温度流发送周期为 200 ms（目标约 5 fps，文件模式暂停），尺寸为 128x96。
 
 命令：
 

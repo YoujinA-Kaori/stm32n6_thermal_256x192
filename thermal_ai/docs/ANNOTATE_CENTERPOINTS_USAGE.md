@@ -1,8 +1,10 @@
 # 检测框标注工具使用说明
 
+> 2026-09-05：下列标注/训练命令默认使用 160×120 配置，仅适用于匹配的旧数据。UART thermal_out 当前输出 128×96，不能直接运行下列命令导入训练。示例中的 thermal_out 必须是另行准备的匹配尺寸数据目录，或改为实际旧数据目录。256×192 模型资产与应用尚未闭环，见 CUBEAI_BOARD_PREP.md。python 需具有脚本依赖；不再依赖固定个人运行时路径。
+
 脚本文件仍然叫：
 
-- [annotate_centerpoints.py](D:/PracticeProject/Stm32/stm32n6_thermal_256x192/thermal_ai/scripts/annotate_centerpoints.py)
+- [annotate_centerpoints.py](../scripts/annotate_centerpoints.py)
 
 但它现在已经不是“中心点标注工具”，而是一个基于 `temp14 .bin` 的多目标、多类别 `bbox` 标注工具。
 
@@ -21,7 +23,7 @@
 ### 2.1 最省事的方式：直接从 `thermal_out/` 导入
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out
 ```
 
 这时工具会自动把样本归档到：
@@ -47,31 +49,31 @@ thermal_ai_dataset/raw/<类别>/<自动分组>/
 如果你就是想把这一批全都放进同一个固定 session：
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-name session_20260620_a
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-name session_20260620_a
 ```
 
 ### 2.3 自己指定自动分组前缀
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix
 ```
 
 ### 2.4 调整每组样本数
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 20
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 20
 ```
 
 ### 2.5 只手动切组，不自动满组切换
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 0
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_out --session-prefix thermal_mix --auto-samples-per-session 0
 ```
 
 ### 2.6 继续标一个已经整理好的现有 session
 
 ```powershell
-C:\Users\26218\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a
+python thermal_ai\scripts\annotate_centerpoints.py --input thermal_ai_dataset\raw\circuit_board_normal\session_20260603_a
 ```
 
 说明：

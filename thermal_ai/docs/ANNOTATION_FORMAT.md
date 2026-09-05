@@ -45,7 +45,7 @@ thermal_ai_dataset/raw/circuit_board_abnormal_hotspot/session_a/frame_0001.json
 - `0 <= y_min < y_max <= 120`
 - `.bin` 文件必须为38400字节
 
-项目升级到256×192模型后，新数据集应单独存放，并使用：
+应用已期望256×192，但默认训练配置和检入模型尚未匹配。准备256×192迁移数据时应单独存放，并使用：
 
 - `0 <= x_min < x_max <= 256`
 - `0 <= y_min < y_max <= 192`
